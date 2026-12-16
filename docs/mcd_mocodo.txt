@@ -1,55 +1,39 @@
-:
-:
-ETRE_AGENT, 11 AGENT, 01 UTILISATEUR
-AGENT: id_agent, numero_licence, specialite, cree_le_agent
-EMPLOYER, 0N AGENCE, 11 AGENT
 AGENCE: id_agence, nom_agence, ville_agence, adresse_agence, telephone_agence, email_agence, cree_le_agence
-:
-
-RECHERCHE_SAUVEGARDEE: id_recherche, nom_recherche, criteres_json, est_active, alerte_email, cree_le_recherche
-SAUVEGARDER, 0N UTILISATEUR, 11 RECHERCHE_SAUVEGARDEE
-:
-:
-SUIVRE, 0N AGENT, 11 BIEN
-GERER, 0N AGENCE, 11 BIEN
-PROPRIETAIRE: id_proprietaire, nom_proprietaire, email_proprietaire, telephone_proprietaire, type_proprietaire, ville_proprietaire, cree_le_proprietaire
-
-DECLENCHER, 0N RECHERCHE_SAUVEGARDEE, 11 ALERTE
-:
+EMPLOYER, 0N AGENCE, 11 AGENT
+AGENT: id_agent, numero_licence, specialite, cree_le_agent
+ETRE_AGENT, 11 AGENT, 01 UTILISATEUR
 UTILISATEUR: id_utilisateur, email_utilisateur, mot_de_passe_hash, nom_complet, telephone_utilisateur, role, est_actif, cree_le_utilisateur
-FAVORIS, 0N UTILISATEUR, 0N BIEN: date_favori
-:
-POSSEDER, 0N PROPRIETAIRE, 11 BIEN
-QUARTIER: id_quartier, ville_quartier, nom_quartier, polygone_limite, centre_lat, centre_lon
+SAUVEGARDER, 0N UTILISATEUR, 11 RECHERCHE_SAUVEGARDEE
+RECHERCHE_SAUVEGARDEE: id_recherche, nom_recherche, criteres_json, est_active, alerte_email, cree_le_recherche
 
-ALERTE: id_alerte, canal_in_app, canal_email, est_lue, email_envoye_le, cree_le_alerte
-DESTINATAIRE, 0N UTILISATEUR, 11 ALERTE
-DEMANDER, 0N UTILISATEUR, 11 VISITE
-BIEN: id_bien, code_reference, titre, description, type_transaction, type_bien, statut_bien, prix_mad, surface_m2, prix_m2, pieces, chambres, salles_de_bain, etage, ascenseur, parking, jardin, piscine, ville_bien, quartier_bien, adresse_bien, latitude, longitude, geometrie_point, images_json, publie_le, cree_le_bien, maj_le_bien
-LOCALISER, 0N QUARTIER, 11 BIEN
-:
-:
-
-:
-CONCERNER, 0N BIEN, 11 ALERTE
-VISITE: id_visite, debut_visite, fin_visite, statut_visite, notes_visite, cree_le_visite
-RECEVOIR, 0N BIEN, 11 VISITE
-EMETTRE, 0N BIEN, 11 OUTBOX_EVENT
-OUTBOX_EVENT: id_outbox, type_agregat, id_agregat, type_evenement, payload_json, statut_outbox, nb_tentatives, prochaine_tentative, derniere_erreur, cree_le_outbox, traite_le
-:
-
-:
-SIGNER, 0N UTILISATEUR, 11 TRANSACTION
+GERER, 0N AGENCE, 11 BIEN
+SUIVRE, 0N AGENT, 11 BIEN
 ANIMER, 0N AGENT, 11 VISITE
-:
+VISITE: id_visite, debut_visite, fin_visite, statut_visite, notes_visite, cree_le_visite
+DEMANDER, 0N UTILISATEUR, 11 VISITE
+DESTINATAIRE, 0N UTILISATEUR, 11 ALERTE
+DECLENCHER, 0N RECHERCHE_SAUVEGARDEE, 11 ALERTE
+
+PROPRIETAIRE: id_proprietaire, nom_proprietaire, email_proprietaire, telephone_proprietaire, type_proprietaire, ville_proprietaire, cree_le_proprietaire
+POSSEDER, 0N PROPRIETAIRE, 11 BIEN
+BIEN: id_bien, code_reference, titre, description, type_transaction, type_bien, statut_bien, prix_mad, surface_m2, prix_m2, pieces, chambres, salles_de_bain, etage, ascenseur, parking, jardin, piscine, ville_bien, nom_quartier, adresse_bien, latitude, longitude, geometrie_point, images_json, publie_le, cree_le_bien, maj_le_bien
+RECEVOIR, 0N BIEN, 11 VISITE
+FAVORIS, 0N UTILISATEUR, 0N BIEN: date_favori
+CONCERNER, 0N BIEN, 11 ALERTE
+ALERTE: id_alerte, canal_in_app, canal_email, est_lue, email_envoye_le, cree_le_alerte
+
+QUARTIER: id_quartier, ville_quartier, nom_quartier, polygone_limite, centre_lat, centre_lon
+LOCALISER, 0N QUARTIER, 11 BIEN
+EMETTRE, 0N BIEN, 11 OUTBOX_EVENT
 FAIRE_OBJET, 0N BIEN, 11 TRANSACTION
-ARCHIVER_ECHEC, 01 OUTBOX_EVENT, 11 SYNC_DEAD_LETTER
-SYNC_DEAD_LETTER: id_dlq, type_agregat_dlq, id_agregat_dlq, type_evenement_dlq, payload_dlq, message_erreur, nb_retries, resolue, resolue_le, cree_le_dlq
+TRANSACTION: id_transaction, type_transac, montant_mad, commission_mad, statut_transaction, signee_le, notes_transaction, cree_le_transaction
+CONCLURE, 0N AGENT, 11 TRANSACTION
+SIGNER, 0N UTILISATEUR, 11 TRANSACTION
 
 :
+OUTBOX_EVENT: id_outbox, type_agregat, id_agregat, type_evenement, payload_json, statut_outbox, nb_tentatives, prochaine_tentative, derniere_erreur, cree_le_outbox, traite_le
+ARCHIVER_ECHEC, 01 OUTBOX_EVENT, 01 SYNC_DEAD_LETTER
+SYNC_DEAD_LETTER: id_dlq, type_agregat_dlq, id_agregat_dlq, type_evenement_dlq, payload_dlq, message_erreur, nb_retries, resolue, resolue_le, cree_le_dlq
 :
-TRANSACTION: id_transaction, type_transac, montant_mad, commission_mad, statut_transaction, signee_le, notes_transaction, cree_le_transaction
-:
-CONCLURE, 0N AGENT, 11 TRANSACTION
 :
 :
