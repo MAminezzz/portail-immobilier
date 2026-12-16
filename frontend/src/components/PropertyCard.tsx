@@ -187,9 +187,12 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
                 </span>
               )}
             </div>
-            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-              {Math.round(property.price_per_m2).toLocaleString("fr-MA")} MAD/m²
-            </span>
+            <Link
+              to={`/biens/${property.id}`}
+              className="font-semibold text-gold-600 dark:text-gold-400 hover:underline"
+            >
+              Détails →
+            </Link>
           </div>
         </div>
       </motion.div>

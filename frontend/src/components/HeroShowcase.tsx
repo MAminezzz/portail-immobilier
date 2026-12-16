@@ -243,7 +243,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     aria-label={`Afficher ${slide.title}`}
                     className={`relative h-12 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
                       idx === activeIdx
-                        ? "border-gold-400 scale-[1.03] shadow-md"
+                        ? "border-gold-400 scale-[1.04] shadow-[0_0_16px_rgba(212,175,55,0.45)]"
                         : "border-white/20 opacity-65 hover:opacity-100"
                     }`}
                   >
@@ -254,6 +254,20 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     />
                   </button>
                 ))}
+              </div>
+
+              {/* Slide Progress Indicator */}
+              <div className="mt-3 flex items-center gap-2 text-[10px] font-mono text-gold-300/80">
+                <span>0{activeIdx + 1} / 0{HERO_SLIDES.length}</span>
+                <div className="flex-1 h-1 rounded-full bg-white/15 overflow-hidden">
+                  <motion.div
+                    key={currentSlide.id}
+                    initial={{ width: shouldReduceMotion ? "100%" : "0%" }}
+                    animate={{ width: "100%" }}
+                    transition={{ duration: shouldReduceMotion || isPaused ? 0 : 6, ease: "linear" }}
+                    className="h-full bg-gradient-to-r from-gold-300 to-gold-500 rounded-full"
+                  />
+                </div>
               </div>
             </div>
           </div>

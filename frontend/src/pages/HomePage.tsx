@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, BellRing, Building, CalendarCheck2, MapPin, Search, ShieldCheck } from "lucide-react";
+import { ArrowRight, BellRing, Building, CalendarCheck2, Lock, MapPin, Search, ShieldCheck, UserPlus } from "lucide-react";
 import { apiFetch } from "../api";
 import { AnimatedCounter } from "../components/AnimatedCounter";
 import { HeroShowcase } from "../components/HeroShowcase";
 import { NeighborhoodCarousel, NeighborhoodMetric } from "../components/NeighborhoodCarousel";
 import { PropertyCard } from "../components/PropertyCard";
+import { useAuth } from "../context/AuthContext";
 import { NeighborhoodSpec, PropertyItem, SearchResponse } from "../types";
 
 const LIFESTYLE_COLLECTIONS = [
@@ -37,6 +38,7 @@ const LIFESTYLE_COLLECTIONS = [
 ];
 
 export const HomePage: React.FC = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
@@ -131,82 +133,114 @@ export const HomePage: React.FC = () => {
         titleSuffix="propriétés d'exception"
         subtitle="Villas contemporaines, riads authentiques et appartements design sélectionnés dans les plus beaux quartiers du Royaume. Recherche sur carte, prise de rendez-vous en ligne et alertes personnalisées."
       >
-        {/* Frosted glass luxury search bar */}
-        <form
-          onSubmit={handleSearch}
-          className="mt-8 p-4 sm:p-5 rounded-2xl glass-panel shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 text-white"
-        >
-          <div className="lg:col-span-3 relative">
-            <Search className="w-4 h-4 text-gold-400 absolute left-3.5 top-3.5" />
-            <input
-              type="text"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Villa Anfa, riad médina..."
-              aria-label="Recherche par mots-clés"
-              className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-gold-400 focus:border-transparent"
-            />
-          </div>
-
-          <select
-            value={txType}
-            onChange={(e) => setTxType(e.target.value)}
-            aria-label="Acheter ou Louer"
-            className="lg:col-span-2 px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-gold-400"
+        {/* Frosted glass luxury bar: full search when logged in, member invitation when logged out */}
+        {user ? (
+          <form
+            onSubmit={handleSearch}
+            className="mt-8 p-4 sm:p-5 rounded-2xl glass-panel shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 text-white"
           >
-            <option value="">Acheter / Louer</option>
-            <option value="vente">Acheter (Vente)</option>
-            <option value="location">Louer (Location)</option>
-          </select>
+            <div className="lg:col-span-3 relative">
+              <Search className="w-4 h-4 text-gold-400 absolute left-3.5 top-3.5" />
+              <input
+                type="text"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Villa Anfa, riad médina..."
+                aria-label="Recherche par mots-clés"
+                className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-gold-400 focus:border-transparent"
+              />
+            </div>
 
-          <select
-            value={city}
-            onChange={(e) => {
-              setCity(e.target.value);
-              setNeighborhood("");
-            }}
-            aria-label="Ville"
-            className="lg:col-span-2 px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-gold-400"
-          >
-            <option value="">Toutes les villes</option>
-            {cityList.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={neighborhood}
-            onChange={(e) => setNeighborhood(e.target.value)}
-            aria-label="Quartier"
-            className="lg:col-span-2 px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-gold-400"
-          >
-            <option value="">Tous les quartiers</option>
-            {filteredNeighborhoods.map((n) => (
-              <option key={n.id} value={n.name}>
-                {city ? n.name : `${n.name} (${n.city})`}
-              </option>
-            ))}
-          </select>
-
-          <div className="lg:col-span-3 flex gap-2">
-            <input
-              type="number"
-              value={maxPrice}
-              onChange={(e) => setMaxPrice(e.target.value)}
-              placeholder="Budget max"
-              aria-label="Budget maximum en MAD"
-              className="w-full min-w-[115px] px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-gold-400"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-gold-400 to-gold-500 hover:from-gold-300 hover:to-gold-400 text-navy-950 font-bold text-sm transition shrink-0 shadow-[0_6px_20px_rgba(212,175,55,0.4)] cursor-pointer"
+            <select
+              value={txType}
+              onChange={(e) => setTxType(e.target.value)}
+              aria-label="Acheter ou Louer"
+              className="lg:col-span-2 px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-gold-400"
             >
-              Chercher
-            </button>
+              <option value="">Acheter / Louer</option>
+              <option value="vente">Acheter (Vente)</option>
+              <option value="location">Louer (Location)</option>
+            </select>
+
+            <select
+              value={city}
+              onChange={(e) => {
+                setCity(e.target.value);
+                setNeighborhood("");
+              }}
+              aria-label="Ville"
+              className="lg:col-span-2 px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-gold-400"
+            >
+              <option value="">Toutes les villes</option>
+              {cityList.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={neighborhood}
+              onChange={(e) => setNeighborhood(e.target.value)}
+              aria-label="Quartier"
+              className="lg:col-span-2 px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-gold-400"
+            >
+              <option value="">Tous les quartiers</option>
+              {filteredNeighborhoods.map((n) => (
+                <option key={n.id} value={n.name}>
+                  {city ? n.name : `${n.name} (${n.city})`}
+                </option>
+              ))}
+            </select>
+
+            <div className="lg:col-span-3 flex gap-2">
+              <input
+                type="number"
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(e.target.value)}
+                placeholder="Budget max"
+                aria-label="Budget maximum en MAD"
+                className="w-full min-w-[115px] px-3 py-2.5 rounded-xl bg-navy-950/80 border border-white/15 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-gold-400"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-gold-400 to-gold-500 hover:from-gold-300 hover:to-gold-400 text-navy-950 font-bold text-sm transition shrink-0 shadow-[0_6px_20px_rgba(212,175,55,0.4)] cursor-pointer"
+              >
+                Chercher
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="mt-8 p-5 rounded-2xl glass-panel shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-gold-500/20 border border-gold-400/40 text-gold-300 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="font-display font-bold text-base sm:text-lg text-white">
+                  Accédez à la recherche personnalisée &amp; aux fiches détaillées
+                </div>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Parcourez librement les propriétés ci-dessous, puis connectez-vous pour rechercher sur carte et consulter les détails.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <a
+                href="#selection-prestige"
+                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs sm:text-sm font-semibold transition"
+              >
+                Voir les biens ↓
+              </a>
+              <Link
+                to="/connexion?mode=register"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#F3D98B] via-[#E5C158] to-[#D4AF37] hover:from-[#FDE68A] hover:to-[#E5C158] text-navy-950 text-xs sm:text-sm font-bold shadow-[0_6px_22px_rgba(212,175,55,0.4)] transition"
+              >
+                <UserPlus className="w-4 h-4" /> S&apos;inscrire / Connexion
+              </Link>
+            </div>
           </div>
-        </form>
+        )}
 
         {/* Animated Live Counters */}
         <div className="mt-7 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 max-w-2xl">
@@ -413,6 +447,7 @@ export const HomePage: React.FC = () => {
 
       {/* Featured listings with interactive photos + 3D tilt */}
       <motion.section
+        id="selection-prestige"
         initial={shouldReduceMotion ? false : { opacity: 0.92, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.04 }}
