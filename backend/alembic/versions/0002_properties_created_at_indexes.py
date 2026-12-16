@@ -1,6 +1,6 @@
 """Add sorting indexes on properties.created_at for fast agent/admin management listings
 
-Revision ID: 0002_properties_created_at_indexes
+Revision ID: 0002_prop_created_idx
 Revises: 0001_initial_schema
 Create Date: 2026-12-16 22:50:00
 """
@@ -8,7 +8,7 @@ from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "0002_properties_created_at_indexes"
+revision: str = "0002_prop_created_idx"
 down_revision: Union[str, None] = "0001_initial_schema"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

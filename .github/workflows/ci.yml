@@ -16,6 +16,9 @@ jobs:
           python-version: "3.12"
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
+      - name: Check Python compilation
+        working-directory: backend
+        run: python -m compileall -q app scripts
       - name: Run unit tests
         working-directory: backend
         run: pytest tests/test_unit.py -v
@@ -27,8 +30,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install and build frontend
+      - name: Install, typecheck and build frontend
         working-directory: frontend
         run: |
-          npm install
+          npm ci
+          npx tsc --noEmit
           npm run build

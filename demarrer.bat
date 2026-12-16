@@ -24,6 +24,13 @@ if errorlevel 1 (
     if errorlevel 1 goto wait_docker
 )
 
+if not exist .env (
+    if exist .env.example (
+        echo [INFO] Creation de .env depuis .env.example...
+        copy /Y .env.example .env >nul
+    )
+)
+
 echo [1/4] Lancement des conteneurs Docker Compose...
 docker compose up -d --build
 if errorlevel 1 (

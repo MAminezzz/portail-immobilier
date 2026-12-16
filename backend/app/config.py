@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     worker_batch_size: int = 250
     worker_max_retries: int = 3
     worker_backoff_base: float = 1.0
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:8000"
+    rate_limit_enabled: bool = True
+    rate_limit_requests_per_minute: int = 300
+    rate_limit_auth_per_minute: int = 40
 
     class Config:
         env_file = ".env"

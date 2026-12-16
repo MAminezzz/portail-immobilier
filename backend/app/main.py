@@ -1,11 +1,17 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.config import settings
 from app.db import SessionLocal
 from app.es_client import ensure_indices, get_es_client
+from app.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.routers import (
     alerts,
     analytics,
@@ -18,6 +24,8 @@ from app.routers import (
     transactions,
     visits,
 )
+
+logger = logging.getLogger("atlasimmo.api")
 
 
 @asynccontextmanager
@@ -37,13 +45,71 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+allowed_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(
+    RateLimitMiddleware,
+    enabled=settings.rate_limit_enabled,
+    general_limit=settings.rate_limit_requests_per_minute,
+    auth_limit=settings.rate_limit_auth_per_minute,
+)
+app.add_middleware(SecurityHeadersMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": "validation_error",
+            "message": "Les paramètres fournis sont invalides.",
+            "detail": exc.errors(),
+        },
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_exception_handler(request: Request, exc: IntegrityError):
+    logger.warning("Integrity error on %s: %s", request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": "integrity_conflict",
+            "message": "Conflit d'intégrité ou doublon détecté en base de données.",
+        },
+    )
+
+
+@app.exception_handler(SQLAlchemyError)
+async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
+    logger.exception("Database error on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "database_error",
+            "message": "Erreur lors de l'accès à la base de données.",
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled exception on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "internal_error",
+            "message": "Une erreur interne est survenue.",
+        },
+    )
+
 
 app.include_router(auth.router)
 app.include_router(reference.router)
