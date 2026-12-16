@@ -91,7 +91,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-6 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-lg">
+            <div className="p-6 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-lg">
               <div className="text-xs uppercase tracking-widest text-emerald-600 dark:text-emerald-400 font-bold">
                 Marché Location (Mensuel)
               </div>

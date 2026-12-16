@@ -64,7 +64,7 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
         style={shouldReduceMotion ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}
         whileHover={shouldReduceMotion ? undefined : { y: -4 }}
         transition={{ duration: 0.25 }}
-        className="group h-full rounded-2xl overflow-hidden bg-white dark:bg-navy-800/95 border border-slate-200/90 dark:border-slate-700/80 hover:border-gold-500/50 shadow-sm hover:shadow-[0_20px_40px_-15px_rgba(11,19,43,0.28)] dark:hover:shadow-[0_20px_40px_-15px_rgba(212,175,55,0.16)] transition-shadow duration-300 flex flex-col will-change-transform"
+        className="group h-full rounded-2xl overflow-hidden bg-ivory-50 dark:bg-navy-800/95 border border-ivory-300/90 dark:border-gold-500/20 hover:border-gold-500/70 shadow-[0_10px_28px_-14px_rgba(13,27,54,0.16)] hover:shadow-[0_22px_44px_-15px_rgba(201,154,46,0.34)] transition-shadow duration-300 flex flex-col will-change-transform"
       >
         <div className="relative h-56 overflow-hidden">
           <Link to={`/biens/${property.id}`} className="block w-full h-full">

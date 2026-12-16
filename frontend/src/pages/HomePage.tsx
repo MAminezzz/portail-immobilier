@@ -5,6 +5,7 @@ import { ArrowRight, BellRing, Building, CalendarCheck2, Lock, MapPin, Search, S
 import { apiFetch } from "../api";
 import { AnimatedCounter } from "../components/AnimatedCounter";
 import { HeroShowcase } from "../components/HeroShowcase";
+import { LuxuryGalleryMarquee } from "../components/LuxuryGalleryMarquee";
 import { NeighborhoodCarousel, NeighborhoodMetric } from "../components/NeighborhoodCarousel";
 import { PropertyCard } from "../components/PropertyCard";
 import { useAuth } from "../context/AuthContext";
@@ -280,11 +281,11 @@ export const HomePage: React.FC = () => {
         className="max-w-7xl mx-auto px-4 sm:px-6 -mt-8 relative z-20"
       >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200/90 dark:border-slate-700/80 shadow-lg hover:border-gold-500/40 transition">
-            <div className="w-10 h-10 rounded-xl bg-gold-500/15 text-gold-600 dark:text-gold-400 flex items-center justify-center mb-3">
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-[0_14px_34px_-14px_rgba(13,27,54,0.16)] hover:border-gold-500/60 transition">
+            <div className="w-10 h-10 rounded-xl bg-gold-500/15 text-gold-600 dark:text-gold-300 flex items-center justify-center mb-3">
               <ShieldCheck className="w-5 h-5" />
             </div>
-            <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white">
+            <h3 className="font-display font-bold text-lg text-navy-900 dark:text-white">
               Biens Vérifiés &amp; Certifiés
             </h3>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -292,11 +293,11 @@ export const HomePage: React.FC = () => {
               prix transparents en Dirhams.
             </p>
           </div>
-          <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200/90 dark:border-slate-700/80 shadow-lg hover:border-gold-500/40 transition">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-[0_14px_34px_-14px_rgba(13,27,54,0.16)] hover:border-gold-500/60 transition">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mb-3">
               <CalendarCheck2 className="w-5 h-5" />
             </div>
-            <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white">
+            <h3 className="font-display font-bold text-lg text-navy-900 dark:text-white">
               Visites Privées Sur-Mesure
             </h3>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -304,12 +305,12 @@ export const HomePage: React.FC = () => {
               de votre conseiller immobilier.
             </p>
           </div>
-          <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200/90 dark:border-slate-700/80 shadow-lg hover:border-gold-500/40 transition flex flex-col justify-between">
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-[0_14px_34px_-14px_rgba(13,27,54,0.16)] hover:border-gold-500/60 transition flex flex-col justify-between">
             <div>
-              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mb-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center mb-3">
                 <BellRing className="w-5 h-5" />
               </div>
-              <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white">
+              <h3 className="font-display font-bold text-lg text-navy-900 dark:text-white">
                 Alertes Immobilières Temps Réel
               </h3>
               <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -326,6 +327,9 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </motion.section>
+
+      {/* Auto-gliding Dual-Track Architectural & Interior Photo Marquee */}
+      <LuxuryGalleryMarquee />
 
       {/* Interactive Furnished Interiors & Architectural Collections */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-16">
@@ -414,26 +418,26 @@ export const HomePage: React.FC = () => {
                 <Link
                   key={vc.city}
                   to={`/recherche?city=${encodeURIComponent(vc.city)}`}
-                  className="group p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 hover:border-gold-500 transition shadow-sm hover:shadow-md"
+                  className="group p-4 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 hover:border-gold-500 transition shadow-sm hover:shadow-[0_14px_30px_-14px_rgba(201,154,46,0.35)]"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-display font-bold text-lg text-slate-900 dark:text-white flex items-center gap-1.5 group-hover:text-gold-600 dark:group-hover:text-gold-400 transition">
+                    <span className="font-display font-bold text-lg text-navy-900 dark:text-white flex items-center gap-1.5 group-hover:text-gold-600 dark:group-hover:text-gold-400 transition">
                       <MapPin className="w-4 h-4 text-gold-500" /> {vc.city}
                     </span>
-                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-navy-900 text-slate-600 dark:text-slate-300 font-medium">
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-ivory-200 dark:bg-navy-900 text-navy-800 dark:text-slate-300 font-medium">
                       {vc.count.toLocaleString("fr-MA")} ventes
                     </span>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-navy-900">
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent">
                       <div className="text-slate-500 dark:text-slate-400">Vente / m²</div>
                       <div className="font-mono font-bold text-navy-900 dark:text-gold-400 mt-0.5">
                         {Math.round(vc.avg_price_m2).toLocaleString("fr-MA")} MAD
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-navy-900">
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent">
                       <div className="text-slate-500 dark:text-slate-400">Location / m²</div>
-                      <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      <div className="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
                         {lc ? `${Math.round(lc.avg_price_m2)} MAD` : "—"}
                       </div>
                     </div>

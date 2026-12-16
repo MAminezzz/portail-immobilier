@@ -91,7 +91,7 @@ export const LoginPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         {/* Left Auth Card */}
-        <div className="lg:col-span-7 p-6 sm:p-8 rounded-3xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-col justify-between">
+        <div className="lg:col-span-7 p-6 sm:p-8 rounded-3xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-xl flex flex-col justify-between">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.2em] text-gold-600 dark:text-gold-400 font-semibold">
               <Sparkles className="w-3.5 h-3.5" /> Espace Privé AtlasImmo

@@ -7,6 +7,16 @@
   html {
     scroll-behavior: smooth;
   }
+
+  body {
+    background-color: #FAF7F2;
+    color: #162033;
+  }
+
+  .dark body {
+    background-color: #081124;
+    color: #F8F5EE;
+  }
 }
 
 .leaflet-container {
@@ -15,23 +25,25 @@
 }
 
 .glass-panel {
-  background: rgba(11, 19, 43, 0.56);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(212, 175, 55, 0.28);
+  background: rgba(13, 27, 54, 0.62);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(223, 184, 77, 0.34);
 }
 
-.glass-card-light {
-  background: rgba(255, 255, 255, 0.88);
+.glass-card-warm {
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  border: 1px solid #EAE1D0;
 }
 
-.dark .glass-card-light {
-  background: rgba(15, 23, 42, 0.84);
+.dark .glass-card-warm {
+  background: rgba(19, 36, 71, 0.88);
+  border: 1px solid rgba(223, 184, 77, 0.22);
 }
 
-/* Hide horizontal scrollbar on neighborhood carousel */
+/* Hide horizontal scrollbar on carousels */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -40,8 +52,44 @@
   scrollbar-width: none;
 }
 
+/* Smooth GPU 60fps auto-scrolling architectural photo marquee */
+@keyframes marquee-left {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.animate-marquee-left {
+  animation: marquee-left 48s linear infinite;
+}
+
+.animate-marquee-right {
+  animation: marquee-right 54s linear infinite;
+}
+
+.marquee-group:hover .animate-marquee-left,
+.marquee-group:hover .animate-marquee-right {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .animate-marquee-left,
+  .animate-marquee-right {
+    animation: none !important;
   }
 }

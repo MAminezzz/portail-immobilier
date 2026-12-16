@@ -124,7 +124,7 @@ export const SearchPage: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       {/* Top search & controls */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+      <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-[0_14px_34px_-14px_rgba(13,27,54,0.15)] space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-[240px] relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -321,7 +321,7 @@ export const SearchPage: React.FC = () => {
       {/* Facets + Results + Map layout */}
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Dynamic Filters sidebar */}
-        <aside className="lg:col-span-3 p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 space-y-5 text-xs">
+        <aside className="lg:col-span-3 p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm space-y-5 text-xs">
           <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
             <Filter className="w-4 h-4 text-gold-500" /> Affiner par critères
           </div>

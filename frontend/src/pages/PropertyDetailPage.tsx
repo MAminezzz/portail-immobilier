@@ -156,7 +156,7 @@ export const PropertyDetailPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
         <div className="lg:col-span-2 space-y-6">
-          <div className="p-6 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div className="p-6 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-xs">
@@ -262,7 +262,7 @@ export const PropertyDetailPage: React.FC = () => {
           </div>
 
           {/* Mini-map */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm">
             <h2 className="font-bold text-slate-900 dark:text-white mb-3">Localisation sur carte</h2>
             <div ref={mapElRef} className="w-full h-72 rounded-xl overflow-hidden" />
           </div>
@@ -270,7 +270,7 @@ export const PropertyDetailPage: React.FC = () => {
 
         {/* Sidebar: Agent + Visit booking */}
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm space-y-3">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-full bg-navy-900 text-gold-400 flex items-center justify-center font-bold">
                 <UserCheck className="w-5 h-5" />
@@ -289,7 +289,7 @@ export const PropertyDetailPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-gold-500/30 shadow-sm space-y-4">
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-gold-500/40 shadow-[0_14px_34px_-14px_rgba(201,154,46,0.25)] space-y-4">
             <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Calendar className="w-5 h-5 text-gold-500" /> Organiser une visite (1h)
             </h3>
