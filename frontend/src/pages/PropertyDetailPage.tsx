@@ -176,7 +176,7 @@ export const PropertyDetailPage: React.FC = () => {
                   </span>
                   <span className="font-mono text-slate-400">{prop.reference_code}</span>
                 </div>
-                <h1 className="mt-3 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">{prop.title}</h1>
+                <h1 className="mt-3 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">{prop.title}</h1>
                 <p className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
                   <MapPin className="w-4 h-4 text-gold-500" /> {prop.address}
                 </p>

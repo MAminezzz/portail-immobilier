@@ -43,16 +43,16 @@ export const Navbar: React.FC = () => {
     }`;
 
   return (
-    <header className="sticky top-0 z-40 bg-navy-900/95 backdrop-blur border-b border-gold-500/25 text-white shadow-lg">
+    <header className="sticky top-0 z-40 bg-navy-950/90 backdrop-blur-xl border-b border-gold-500/25 text-white shadow-[0_8px_30px_rgba(7,12,27,0.45)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <Link to="/" className="flex items-center gap-2.5 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 flex items-center justify-center text-navy-950 font-bold shadow">
+        <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-300 via-gold-400 to-gold-600 flex items-center justify-center text-navy-950 font-bold shadow-md group-hover:scale-105 transition-transform">
             <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <span className="font-bold tracking-tight text-lg text-white">Atlas</span>
-            <span className="font-bold tracking-tight text-lg text-gold-400">Immo</span>
-            <span className="hidden sm:inline-block ml-2 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded bg-white/10 text-gold-300">
+            <span className="font-display font-bold tracking-tight text-xl text-white">Atlas</span>
+            <span className="font-display font-bold tracking-tight text-xl text-gold-400">Immo</span>
+            <span className="hidden sm:inline-block ml-2 text-[10px] uppercase tracking-widest px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-500/30 text-gold-300 font-semibold">
               PG + ES
             </span>
           </div>

@@ -8,7 +8,7 @@ export const ArchitecturePage: React.FC = () => {
         <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold-500/15 text-gold-400 text-xs font-bold uppercase tracking-wider">
           <Layers className="w-4 h-4" /> Architecture Hybride SQL + NoSQL
         </span>
-        <h1 className="mt-4 text-3xl sm:text-4xl font-extrabold">
+        <h1 className="mt-4 font-display text-3xl sm:text-4xl font-bold">
           Pourquoi PostgreSQL + PostGIS ET Elasticsearch ?
         </h1>
         <p className="mt-3 text-slate-300 max-w-3xl text-sm sm:text-base leading-relaxed">

@@ -15,6 +15,7 @@ export const SearchPage: React.FC = () => {
   const [filters, setFilters] = useState<SearchFilters>({
     q: searchParams.get("q") || "",
     city: searchParams.get("city") || "",
+    neighborhood: searchParams.get("neighborhood") || "",
     transaction_type: searchParams.get("transaction_type") || "",
     max_price: searchParams.get("max_price") ? Number(searchParams.get("max_price")) : undefined,
     sort_by: "relevance",

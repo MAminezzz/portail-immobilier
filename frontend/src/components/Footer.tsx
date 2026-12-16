@@ -2,13 +2,13 @@ import React from "react";
 import { Link } from "react-router-dom";
 
 export const Footer: React.FC = () => (
-  <footer className="mt-16 border-t border-slate-200 dark:border-slate-800 bg-navy-950 text-slate-300">
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-sm">
+  <footer className="mt-16 border-t border-gold-500/20 bg-navy-950 text-slate-300">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-8 text-sm">
       <div>
-        <div className="text-lg font-bold text-white">
+        <div className="font-display text-xl font-bold text-white">
           Atlas<span className="text-gold-400">Immo</span>
         </div>
-        <p className="mt-2 text-slate-400 leading-relaxed">
+        <p className="mt-2.5 text-slate-400 leading-relaxed">
           Portail immobilier marocain hybride combinant <strong>PostgreSQL + PostGIS</strong> (source de vérité ACID)
           et <strong>Elasticsearch</strong> (recherche full-text française, facettes, géospatial &amp; percolator).
         </p>

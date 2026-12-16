@@ -40,7 +40,7 @@ export const DashboardPage: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <BarChart3 className="w-7 h-7 text-gold-500" /> Tableau de bord — Prix au m² par quartier (MAD)
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">

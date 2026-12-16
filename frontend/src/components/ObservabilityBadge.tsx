@@ -2,9 +2,14 @@ import React, { useState } from "react";
 import { ChevronDown, ChevronUp, Database, Search } from "lucide-react";
 import { ObservabilityInfo } from "../types";
 
-export const ObservabilityBadge: React.FC<{ data?: ObservabilityInfo | null; label?: string }> = ({
+export const ObservabilityBadge: React.FC<{
+  data?: ObservabilityInfo | null;
+  label?: string;
+  onDarkHero?: boolean;
+}> = ({
   data,
   label,
+  onDarkHero = false,
 }) => {
   const [open, setOpen] = useState(false);
   if (!data) return null;
@@ -12,9 +17,13 @@ export const ObservabilityBadge: React.FC<{ data?: ObservabilityInfo | null; lab
   const isES = data.engine.toLowerCase().includes("elasticsearch");
   const isMixed = data.engine.toLowerCase().includes("outbox") || data.engine.includes("<->") || data.engine.includes("->");
 
-  const badgeColors = isES && !isMixed
-    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40"
-    : "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40";
+  const badgeColors = onDarkHero
+    ? isES && !isMixed
+      ? "bg-amber-500/20 text-amber-200 border-amber-400/50 backdrop-blur-md"
+      : "bg-sky-500/20 text-sky-200 border-sky-400/50 backdrop-blur-md"
+    : isES && !isMixed
+      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40"
+      : "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40";
 
   return (
     <div className="inline-flex flex-col items-start gap-1 max-w-full">

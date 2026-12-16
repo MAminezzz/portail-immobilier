@@ -104,7 +104,7 @@ export const SupervisionPage: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <Activity className="w-7 h-7 text-gold-500" /> Supervision &amp; Résilience PG ↔ ES
           </h1>
           <div className="mt-2">

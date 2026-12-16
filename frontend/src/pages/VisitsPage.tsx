@@ -47,7 +47,7 @@ export const VisitsPage: React.FC = () => {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
           <CalendarCheck className="w-6 h-6 text-gold-500" /> Agenda des visites
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">

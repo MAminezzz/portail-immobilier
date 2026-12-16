@@ -1,4 +1,5 @@
 import React from "react";
+import { MotionConfig } from "framer-motion";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Footer } from "./components/Footer";
 import { Navbar } from "./components/Navbar";
@@ -16,28 +17,30 @@ import { VisitsPage } from "./pages/VisitsPage";
 
 export const App: React.FC = () => {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <div className="min-h-screen flex flex-col">
-          <Navbar />
-          <main className="flex-1">
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/recherche" element={<SearchPage />} />
-              <Route path="/biens/:id" element={<PropertyDetailPage />} />
-              <Route path="/favoris-alertes" element={<FavoritesAlertsPage />} />
-              <Route path="/visites" element={<VisitsPage />} />
-              <Route path="/gestion" element={<ManagePortalPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/architecture" element={<ArchitecturePage />} />
-              <Route path="/supervision" element={<SupervisionPage />} />
-              <Route path="/connexion" element={<LoginPage />} />
-            </Routes>
-          </main>
-          <Footer />
-        </div>
-      </BrowserRouter>
-    </AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <BrowserRouter>
+          <div className="min-h-screen flex flex-col">
+            <Navbar />
+            <main className="flex-1">
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/recherche" element={<SearchPage />} />
+                <Route path="/biens/:id" element={<PropertyDetailPage />} />
+                <Route path="/favoris-alertes" element={<FavoritesAlertsPage />} />
+                <Route path="/visites" element={<VisitsPage />} />
+                <Route path="/gestion" element={<ManagePortalPage />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/architecture" element={<ArchitecturePage />} />
+                <Route path="/supervision" element={<SupervisionPage />} />
+                <Route path="/connexion" element={<LoginPage />} />
+              </Routes>
+            </main>
+            <Footer />
+          </div>
+        </BrowserRouter>
+      </AuthProvider>
+    </MotionConfig>
   );
 };
 

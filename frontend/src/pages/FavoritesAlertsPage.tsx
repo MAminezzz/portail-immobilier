@@ -65,7 +65,7 @@ export const FavoritesAlertsPage: React.FC = () => {
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
               <Bell className="w-6 h-6 text-gold-500" /> Alertes Percolator (Temps réel, sans doublon)
             </h1>
             <div className="mt-1.5">
