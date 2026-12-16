@@ -1,0 +1,36 @@
+AGENCE: id_agence, nom_agence, ville_agence, adresse_agence, telephone_agence, email_agence, cree_le_agence
+EMPLOYER, 0N AGENCE, 11 AGENT
+AGENT: id_agent, numero_licence, specialite, cree_le_agent
+ETRE_AGENT, 11 AGENT, 01 UTILISATEUR
+UTILISATEUR: id_utilisateur, email_utilisateur, mot_de_passe_hash, nom_complet, telephone_utilisateur, role, est_actif, cree_le_utilisateur
+
+GERER, 0N AGENCE, 11 BIEN
+SUIVRE, 0N AGENT, 11 BIEN
+FAVORIS, 0N UTILISATEUR, 0N BIEN: date_favori
+DEMANDER, 0N UTILISATEUR, 11 VISITE
+VISITE: id_visite, debut_visite, fin_visite, statut_visite, notes_visite, cree_le_visite
+
+PROPRIETAIRE: id_proprietaire, nom_proprietaire, email_proprietaire, telephone_proprietaire, type_proprietaire, ville_proprietaire, cree_le_proprietaire
+POSSEDER, 0N PROPRIETAIRE, 11 BIEN
+BIEN: id_bien, code_reference, titre, description, type_transaction, type_bien, statut_bien, prix_mad, surface_m2, prix_m2, pieces, chambres, salles_de_bain, etage, ascenseur, parking, jardin, piscine, ville_bien, nom_quartier, adresse_bien, latitude, longitude, geometrie_point, images_json, publie_le, cree_le_bien, maj_le_bien
+RECEVOIR, 0N BIEN, 11 VISITE
+ANIMER, 0N AGENT, 11 VISITE
+
+QUARTIER: id_quartier, ville_quartier, nom_quartier, polygone_limite, centre_lat, centre_lon
+LOCALISER, 0N QUARTIER, 11 BIEN
+FAIRE_OBJET, 0N BIEN, 11 TRANSACTION
+TRANSACTION: id_transaction, type_transac, montant_mad, commission_mad, statut_transaction, signee_le, notes_transaction, cree_le_transaction
+SIGNER, 0N UTILISATEUR, 11 TRANSACTION
+
+CONCLURE, 0N AGENT, 11 TRANSACTION
+RECHERCHE_SAUVEGARDEE: id_recherche, nom_recherche, criteres_json, est_active, alerte_email, cree_le_recherche
+SAUVEGARDER, 0N UTILISATEUR, 11 RECHERCHE_SAUVEGARDEE
+DECLENCHER, 0N RECHERCHE_SAUVEGARDEE, 11 ALERTE
+ALERTE: id_alerte, canal_in_app, canal_email, est_lue, email_envoye_le, cree_le_alerte
+
+CONCERNER, 0N BIEN, 11 ALERTE
+DESTINATAIRE, 0N UTILISATEUR, 11 ALERTE
+EMETTRE, 0N BIEN, 11 OUTBOX_EVENT
+OUTBOX_EVENT: id_outbox, type_agregat, id_agregat, type_evenement, payload_json, statut_outbox, nb_tentatives, prochaine_tentative, derniere_erreur, cree_le_outbox, traite_le
+ARCHIVER_ECHEC, 01 OUTBOX_EVENT, 01 SYNC_DEAD_LETTER
+SYNC_DEAD_LETTER: id_dlq, type_agregat_dlq, id_agregat_dlq, type_evenement_dlq, payload_dlq, message_erreur, nb_retries, resolue, resolue_le, cree_le_dlq
