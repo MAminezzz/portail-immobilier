@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { BarChart3 } from "lucide-react";
 import { apiFetch } from "../api";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
-import { ObservabilityInfo } from "../types";
 
 interface AnalyticsSection {
   total: number;
@@ -25,7 +23,6 @@ export const DashboardPage: React.FC = () => {
   const [data, setData] = useState<{
     vente: AnalyticsSection;
     location: AnalyticsSection;
-    observability: ObservabilityInfo;
   } | null>(null);
 
   useEffect(() => {
@@ -44,11 +41,8 @@ export const DashboardPage: React.FC = () => {
             <BarChart3 className="w-7 h-7 text-gold-500" /> Tableau de bord — Prix au m² par quartier (MAD)
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Agrégations Elasticsearch temps réel séparant strictement <strong>Vente</strong> et <strong>Location</strong>.
+            Analyse actualisée des prix du marché marocain séparant <strong>Vente</strong> et <strong>Location</strong>.
           </p>
-          <div className="mt-2">
-            <ObservabilityBadge data={data?.observability} label="Agrégations ES" />
-          </div>
         </div>
 
         <select

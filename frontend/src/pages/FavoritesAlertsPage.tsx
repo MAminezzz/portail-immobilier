@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bell, CheckCheck, ExternalLink, Heart, Mail, Trash2 } from "lucide-react";
+import { Bell, CheckCheck, Heart, Mail, Trash2 } from "lucide-react";
 import { apiFetch, formatMad } from "../api";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
 import { PropertyCard } from "../components/PropertyCard";
-import { ObservabilityInfo, PropertyItem } from "../types";
+import { PropertyItem } from "../types";
 
 export const FavoritesAlertsPage: React.FC = () => {
   const [favorites, setFavorites] = useState<Array<{ property: PropertyItem }>>([]);
@@ -22,15 +21,13 @@ export const FavoritesAlertsPage: React.FC = () => {
     email_sent_at: string | null;
     created_at: string;
   }>>([]);
-  const [alertsObs, setAlertsObs] = useState<ObservabilityInfo | null>(null);
 
   const loadAll = () => {
     apiFetch<{ items: Array<{ property: PropertyItem }> }>("/api/favorites").then((r) => setFavorites(r.items)).catch(() => {});
     apiFetch<{ items: typeof searches }>("/api/saved-searches").then((r) => setSearches(r.items)).catch(() => {});
-    apiFetch<{ items: typeof alerts; observability: ObservabilityInfo }>("/api/alerts")
+    apiFetch<{ items: typeof alerts }>("/api/alerts")
       .then((r) => {
         setAlerts(r.items);
-        setAlertsObs(r.observability);
       })
       .catch(() => {});
   };
@@ -66,21 +63,10 @@ export const FavoritesAlertsPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-              <Bell className="w-6 h-6 text-gold-500" /> Alertes Percolator (Temps réel, sans doublon)
+              <Bell className="w-6 h-6 text-gold-500" /> Mes Alertes Immobilières
             </h1>
-            <div className="mt-1.5">
-              <ObservabilityBadge data={alertsObs} label="Alertes" />
-            </div>
           </div>
           <div className="flex items-center gap-2">
-            <a
-              href="http://localhost:8025"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-navy-900 text-gold-400 text-xs font-semibold"
-            >
-              <Mail className="w-4 h-4" /> Ouvrir Mailpit (E-mails) <ExternalLink className="w-3.5 h-3.5" />
-            </a>
             {alerts.some((a) => !a.is_read) && (
               <button
                 type="button"
@@ -95,8 +81,8 @@ export const FavoritesAlertsPage: React.FC = () => {
 
         {alerts.length === 0 ? (
           <div className="p-6 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-500">
-            Aucune alerte déclenchée pour l&apos;instant. Lorsqu&apos;un agent publie un nouveau bien correspondant à
-            une recherche sauvegardée ci-dessous, le Percolator Elasticsearch crée une alerte ici et envoie un e-mail dans Mailpit.
+            Aucune alerte déclenchée pour l&apos;instant. Dès qu&apos;un nouveau bien correspond à l&apos;une de vos
+            recherches sauvegardées ci-dessous, vous recevez automatiquement une alerte et un e-mail.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -131,7 +117,7 @@ export const FavoritesAlertsPage: React.FC = () => {
       {/* Saved searches */}
       <section className="space-y-4">
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-          Mes recherches sauvegardées (Indexées dans ES Percolator)
+          Mes recherches sauvegardées
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {searches.map((s) => (

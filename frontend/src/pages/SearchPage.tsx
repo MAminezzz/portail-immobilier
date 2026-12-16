@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BellPlus, Filter, List, Map as MapIcon, RotateCcw, Search } from "lucide-react";
 import { apiFetch } from "../api";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
 import { PropertyCard } from "../components/PropertyCard";
 import { SearchMap } from "../components/SearchMap";
 import { useAuth } from "../context/AuthContext";
@@ -110,7 +109,7 @@ export const SearchPage: React.FC = () => {
       method: "POST",
       body: JSON.stringify({ name: alertName || "Ma recherche AtlasImmo", criteria, email_alerts: emailAlerts }),
     });
-    setAlertMsg("Recherche sauvegardée et indexée dans Elasticsearch Percolator !");
+    setAlertMsg("Alerte enregistrée ! Vous serez averti dès qu'un nouveau bien correspond.");
     setTimeout(() => {
       setSaveModalOpen(false);
       setAlertMsg(null);
@@ -143,7 +142,7 @@ export const SearchPage: React.FC = () => {
             onChange={(e) => setFilters((p) => ({ ...p, sort_by: e.target.value }))}
             className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-slate-700 text-sm"
           >
-            <option value="relevance">Trier : Pertinence (BM25)</option>
+            <option value="relevance">Trier : Pertinence</option>
             <option value="newest">Plus récents</option>
             <option value="price_asc">Prix croissant</option>
             <option value="price_desc">Prix décroissant</option>
@@ -290,15 +289,12 @@ export const SearchPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Results summary + ES Observability badge */}
+      {/* Results summary */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
             {data ? `${data.total.toLocaleString("fr-MA")} biens trouvés` : "Recherche..."}
           </h1>
-          <div className="mt-1.5">
-            <ObservabilityBadge data={data?.observability} label="Recherche & Facettes" />
-          </div>
         </div>
         {data?.facets.avg_price_per_m2 && (
           <div className="flex flex-wrap gap-2 text-xs">
@@ -324,10 +320,10 @@ export const SearchPage: React.FC = () => {
 
       {/* Facets + Results + Map layout */}
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Dynamic ES Facets sidebar */}
+        {/* Dynamic Filters sidebar */}
         <aside className="lg:col-span-3 p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 space-y-5 text-xs">
           <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
-            <Filter className="w-4 h-4 text-gold-500" /> Facettes Elasticsearch
+            <Filter className="w-4 h-4 text-gold-500" /> Affiner par critères
           </div>
 
           {data && (
@@ -484,8 +480,7 @@ export const SearchPage: React.FC = () => {
               Sauvegarder la recherche &amp; Activer l&apos;alerte
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Cette recherche sera stockée dans PostgreSQL et indexée dans le Percolator Elasticsearch pour déclencher
-              une alerte in-app + e-mail (Mailpit) dès qu&apos;un nouveau bien correspond.
+              Vous recevrez une notification et un e-mail dès qu&apos;une nouvelle annonce correspond à vos critères.
             </p>
             <input
               type="text"
@@ -502,7 +497,7 @@ export const SearchPage: React.FC = () => {
                 onChange={(e) => setEmailAlerts(e.target.checked)}
                 className="accent-gold-500"
               />
-              <span>Recevoir aussi un e-mail d&apos;alerte (Mailpit)</span>
+              <span>Recevoir aussi une alerte par e-mail</span>
             </label>
             {alertMsg && (
               <div className="p-2.5 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs">

@@ -267,7 +267,7 @@ export const SearchMap: React.FC<Props> = ({
         <div className="px-3 py-1.5 bg-gold-500/15 text-amber-900 dark:text-gold-300 text-xs border-b border-gold-500/30">
           {mode === "polygon"
             ? `Cliquez sur la carte pour placer au moins 3 sommets (${draftPoints.length} placés), puis cliquez sur « Valider ».`
-            : "Cliquez sur un point de la carte pour lancer une recherche Elasticsearch geo_distance autour de ce point."}
+            : "Cliquez sur un point de la carte pour lancer une recherche par rayon autour de ce point."}
         </div>
       )}
 

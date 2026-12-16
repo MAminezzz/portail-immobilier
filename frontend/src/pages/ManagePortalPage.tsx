@@ -2,13 +2,11 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, FileCheck2, PlusCircle, Trash2 } from "lucide-react";
 import { apiFetch, formatMad } from "../api";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
-import { NeighborhoodSpec, ObservabilityInfo, PropertyItem } from "../types";
+import { NeighborhoodSpec, PropertyItem } from "../types";
 
 export const ManagePortalPage: React.FC = () => {
   const [tab, setTab] = useState<"properties" | "transactions">("properties");
   const [properties, setProperties] = useState<PropertyItem[]>([]);
-  const [propObs, setPropObs] = useState<ObservabilityInfo | null>(null);
   const [neighborhoods, setNeighborhoods] = useState<NeighborhoodSpec[]>([]);
   const [owners, setOwners] = useState<Array<{ id: string; full_name: string }>>([]);
   const [clients, setClients] = useState<Array<{ id: string; full_name: string; email: string }>>([]);
@@ -24,7 +22,6 @@ export const ManagePortalPage: React.FC = () => {
     status: string;
     signed_at: string | null;
   }>>([]);
-  const [txObs, setTxObs] = useState<ObservabilityInfo | null>(null);
 
   // New property form
   const [title, setTitle] = useState("");
@@ -41,7 +38,6 @@ export const ManagePortalPage: React.FC = () => {
   const [hasPool, setHasPool] = useState(false);
   const [hasParking, setHasParking] = useState(true);
   const [ownerId, setOwnerId] = useState("");
-  const [actionObs, setActionObs] = useState<ObservabilityInfo | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Transaction form
@@ -51,10 +47,9 @@ export const ManagePortalPage: React.FC = () => {
   const [txCommission, setTxCommission] = useState("");
 
   const loadData = () => {
-    apiFetch<{ items: PropertyItem[]; observability: ObservabilityInfo }>("/api/properties/manage/mine")
+    apiFetch<{ items: PropertyItem[] }>("/api/properties/manage/mine")
       .then((r) => {
         setProperties(r.items);
-        setPropObs(r.observability);
         if (!txPropId && r.items[0]) {
           setTxPropId(r.items[0].id);
           setTxAmount(String(r.items[0].price_mad));
@@ -62,10 +57,9 @@ export const ManagePortalPage: React.FC = () => {
         }
       })
       .catch(() => {});
-    apiFetch<{ items: typeof transactions; observability: ObservabilityInfo }>("/api/transactions")
+    apiFetch<{ items: typeof transactions }>("/api/transactions")
       .then((r) => {
         setTransactions(r.items);
-        setTxObs(r.observability);
       })
       .catch(() => {});
   };
@@ -92,7 +86,7 @@ export const ManagePortalPage: React.FC = () => {
     const nb = neighborhoods.find((n) => n.id === neighborhoodId);
     if (!nb) return;
     try {
-      const res = await apiFetch<PropertyItem & { observability: ObservabilityInfo }>("/api/properties", {
+      const res = await apiFetch<PropertyItem>("/api/properties", {
         method: "POST",
         body: JSON.stringify({
           title,
@@ -114,8 +108,7 @@ export const ManagePortalPage: React.FC = () => {
           owner_id: ownerId || undefined,
         }),
       });
-      setActionObs(res.observability);
-      setFeedback(`Bien créé dans PostgreSQL + événement Outbox émis (${res.reference_code}). Le worker va l'indexer dans ES et déclencher le Percolator !`);
+      setFeedback(`Annonce publiée avec succès (${res.reference_code}).`);
       setTitle("");
       setDescription("");
       loadData();
@@ -125,8 +118,7 @@ export const ManagePortalPage: React.FC = () => {
   };
 
   const handleDeleteProperty = async (id: string) => {
-    const res = await apiFetch<{ observability: ObservabilityInfo }>(`/api/properties/${id}`, { method: "DELETE" });
-    setActionObs(res.observability);
+    await apiFetch(`/api/properties/${id}`, { method: "DELETE" });
     loadData();
   };
 
@@ -135,7 +127,7 @@ export const ManagePortalPage: React.FC = () => {
     setFeedback(null);
     const prop = properties.find((p) => p.id === txPropId);
     try {
-      const res = await apiFetch<{ id: string; observability: ObservabilityInfo }>("/api/transactions", {
+      await apiFetch<{ id: string }>("/api/transactions", {
         method: "POST",
         body: JSON.stringify({
           property_id: txPropId,
@@ -143,11 +135,10 @@ export const ManagePortalPage: React.FC = () => {
           transaction_type: prop?.transaction_type || "vente",
           amount_mad: Number(txAmount),
           commission_mad: Number(txCommission || 0),
-          notes: "Transaction initiée depuis l'espace Agent/Admin",
+          notes: "Transaction initiée depuis l'espace Conseiller",
         }),
       });
-      setActionObs(res.observability);
-      setFeedback("Transaction créée (bien passé au statut réservé + Outbox).");
+      setFeedback("Transaction enregistrée : le bien est désormais réservé.");
       loadData();
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "Erreur transaction");
@@ -156,11 +147,10 @@ export const ManagePortalPage: React.FC = () => {
 
   const updateTxStatus = async (id: string, status: string) => {
     try {
-      const res = await apiFetch<{ observability: ObservabilityInfo }>(`/api/transactions/${id}/status`, {
+      await apiFetch(`/api/transactions/${id}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      setActionObs(res.observability);
       loadData();
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "Erreur");
@@ -171,9 +161,11 @@ export const ManagePortalPage: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Espace Gestion (Agent / Admin)</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+            Espace Professionnel (Conseiller / Administrateur)
+          </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Toutes les écritures passent par PostgreSQL + table Outbox dans la même transaction ACID.
+            Publiez de nouveaux biens, gérez votre portefeuille et suivez vos transactions immobilières.
           </p>
         </div>
         <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-1 bg-white dark:bg-navy-800">
@@ -195,9 +187,8 @@ export const ManagePortalPage: React.FC = () => {
       </div>
 
       {feedback && (
-        <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-sm space-y-2">
+        <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-sm">
           <div>{feedback}</div>
-          {actionObs && <ObservabilityBadge data={actionObs} label="Mutation ACID" />}
         </div>
       )}
 
@@ -304,12 +295,11 @@ export const ManagePortalPage: React.FC = () => {
               </label>
             </div>
             <button type="submit" className="w-full py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold">
-              Enregistrer (PG + Outbox)
+              Publier l&apos;annonce
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-3">
-            <ObservabilityBadge data={propObs} label="Liste PostgreSQL" />
             <div className="space-y-2.5">
               {properties.map((p) => (
                 <div key={p.id} className="p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4">
@@ -391,7 +381,6 @@ export const ManagePortalPage: React.FC = () => {
           </form>
 
           <div className="lg:col-span-7 space-y-3">
-            <ObservabilityBadge data={txObs} label="Transactions PostgreSQL" />
             <div className="space-y-2.5">
               {transactions.map((t) => (
                 <div key={t.id} className="p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">

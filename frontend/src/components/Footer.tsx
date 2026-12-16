@@ -9,26 +9,26 @@ export const Footer: React.FC = () => (
           Atlas<span className="text-gold-400">Immo</span>
         </div>
         <p className="mt-2.5 text-slate-400 leading-relaxed">
-          Portail immobilier marocain hybride combinant <strong>PostgreSQL + PostGIS</strong> (source de vérité ACID)
-          et <strong>Elasticsearch</strong> (recherche full-text française, facettes, géospatial &amp; percolator).
+          Portail immobilier de référence au Maroc pour l&apos;achat, la vente et la location de résidences d&apos;exception,
+          villas, riads et appartements contemporains.
         </p>
       </div>
       <div>
-        <div className="font-semibold text-white mb-2">Navigation</div>
+        <div className="font-semibold text-white mb-2.5">Explorer</div>
         <ul className="space-y-1.5 text-slate-400">
-          <li><Link to="/recherche" className="hover:text-gold-400">Recherche multicritère &amp; Carte</Link></li>
-          <li><Link to="/dashboard" className="hover:text-gold-400">Analytique Prix au m² (MAD)</Link></li>
-          <li><Link to="/architecture" className="hover:text-gold-400">Architecture PG + ES</Link></li>
-          <li><Link to="/supervision" className="hover:text-gold-400">Supervision Outbox &amp; DLQ</Link></li>
+          <li><Link to="/recherche?transaction_type=vente" className="hover:text-gold-400 transition">Acheter un bien</Link></li>
+          <li><Link to="/recherche?transaction_type=location" className="hover:text-gold-400 transition">Louer un bien</Link></li>
+          <li><Link to="/dashboard" className="hover:text-gold-400 transition">Tendances &amp; Prix au m² (MAD)</Link></li>
+          <li><Link to="/connexion" className="hover:text-gold-400 transition">Espace Client &amp; Conseillers</Link></li>
         </ul>
       </div>
       <div>
-        <div className="font-semibold text-white mb-2">Outils &amp; Observabilité</div>
+        <div className="font-semibold text-white mb-2.5">Villes principales</div>
         <ul className="space-y-1.5 text-slate-400">
-          <li>Kibana : <a href="http://localhost:5601" target="_blank" rel="noreferrer" className="text-gold-400 hover:underline">http://localhost:5601</a></li>
-          <li>Mailpit (E-mails alertes) : <a href="http://localhost:8025" target="_blank" rel="noreferrer" className="text-gold-400 hover:underline">http://localhost:8025</a></li>
-          <li>API Swagger : <a href="http://localhost:8000/docs" target="_blank" rel="noreferrer" className="text-gold-400 hover:underline">http://localhost:8000/docs</a></li>
-          <li className="text-xs text-slate-500 pt-1">Binôme MAminezzz &amp; MouadWork — Sujet 18</li>
+          <li><Link to="/recherche?city=Casablanca" className="hover:text-gold-400 transition">Casablanca · Anfa, Maârif, Gauthier</Link></li>
+          <li><Link to="/recherche?city=Rabat" className="hover:text-gold-400 transition">Rabat · Souissi, Hay Riad, Agdal</Link></li>
+          <li><Link to="/recherche?city=Marrakech" className="hover:text-gold-400 transition">Marrakech · Hivernage, Palmeraie, Guéliz</Link></li>
+          <li className="text-xs text-slate-500 pt-1">© {new Date().getFullYear()} AtlasImmo — Tous droits réservés</li>
         </ul>
       </div>
     </div>

@@ -1,14 +1,40 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Building, Database, MapPin, Search, Shield, Zap } from "lucide-react";
+import { ArrowRight, BellRing, Building, CalendarCheck2, MapPin, Search, ShieldCheck } from "lucide-react";
 import { apiFetch } from "../api";
 import { AnimatedCounter } from "../components/AnimatedCounter";
-import { MoroccanSkylineHero } from "../components/MoroccanSkylineHero";
+import { HeroShowcase } from "../components/HeroShowcase";
 import { NeighborhoodCarousel, NeighborhoodMetric } from "../components/NeighborhoodCarousel";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
 import { PropertyCard } from "../components/PropertyCard";
-import { NeighborhoodSpec, ObservabilityInfo, PropertyItem, SearchResponse } from "../types";
+import { NeighborhoodSpec, PropertyItem, SearchResponse } from "../types";
+
+const LIFESTYLE_COLLECTIONS = [
+  {
+    title: "Villas & Piscines Privées",
+    subtitle: "Architecture contemporaine & jardins paysagers",
+    image: "/images/col-villa-piscine.jpg",
+    link: "/recherche?property_type=villa&has_pool=true",
+  },
+  {
+    title: "Appartements Meublés & Design",
+    subtitle: "Salons lumineux, finitions nobles & clés en main",
+    image: "/images/col-appart-meuble.jpg",
+    link: "/recherche?property_type=appartement",
+  },
+  {
+    title: "Riads & Patrimoine Marocain",
+    subtitle: "Patios arborés, zellige artisanal & terrasses",
+    image: "/images/col-riad-patio.jpg",
+    link: "/recherche?property_type=riad",
+  },
+  {
+    title: "Duplex & Penthouses Panoramiques",
+    subtitle: "Espaces de réception & vues dégagées",
+    image: "/images/col-duplex-design.jpg",
+    link: "/recherche?property_type=duplex",
+  },
+];
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -22,10 +48,7 @@ export const HomePage: React.FC = () => {
 
   const [neighborhoodSpecs, setNeighborhoodSpecs] = useState<NeighborhoodSpec[]>([]);
   const [featured, setFeatured] = useState<PropertyItem[]>([]);
-  const [searchObs, setSearchObs] = useState<ObservabilityInfo | null>(null);
-  const [overview, setOverview] = useState<{ counts: Record<string, number>; observability: ObservabilityInfo } | null>(
-    null
-  );
+  const [overview, setOverview] = useState<{ counts: Record<string, number> } | null>(null);
   const [marketStats, setMarketStats] = useState<{
     venteCities: Array<{ city: string; count: number; avg_price_m2: number }>;
     locationCities: Array<{ city: string; count: number; avg_price_m2: number }>;
@@ -38,13 +61,10 @@ export const HomePage: React.FC = () => {
       method: "POST",
       body: JSON.stringify({ page: 1, page_size: 6, sort_by: "newest" }),
     })
-      .then((res) => {
-        setFeatured(res.items);
-        setSearchObs(res.observability);
-      })
+      .then((res) => setFeatured(res.items))
       .catch(() => {});
 
-    apiFetch<{ counts: Record<string, number>; observability: ObservabilityInfo }>("/api/analytics/overview")
+    apiFetch<{ counts: Record<string, number> }>("/api/analytics/overview")
       .then(setOverview)
       .catch(() => {});
 
@@ -103,18 +123,18 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="pb-6">
-      {/* Animated Moroccan Sunset Cityscape Hero */}
-      <MoroccanSkylineHero
-        badgeText="Immobilier d'exception au Maroc · Architecture Hybride PG + ES"
+      {/* Real Architectural & Furnished Interior Interactive Hero */}
+      <HeroShowcase
+        badgeText="Immobilier d'Exception au Maroc · Vente & Location de Prestige"
         titlePrefix="Trouvez votre bien idéal parmi"
         highlightedCount={totalProperties.toLocaleString("fr-MA")}
-        titleSuffix="annonces géolocalisées"
-        subtitle="Recherche plein texte tolérante aux fautes, sélection par rayon ou polygone sur carte, visites sans double réservation et alertes temps réel dans tout le Royaume."
+        titleSuffix="propriétés d'exception"
+        subtitle="Villas contemporaines, riads authentiques et appartements design sélectionnés dans les plus beaux quartiers du Royaume. Recherche sur carte, prise de rendez-vous en ligne et alertes personnalisées."
       >
         {/* Frosted glass luxury search bar */}
         <form
           onSubmit={handleSearch}
-          className="mt-9 p-4 sm:p-5 rounded-2xl glass-panel shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 text-white"
+          className="mt-8 p-4 sm:p-5 rounded-2xl glass-panel shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 text-white"
         >
           <div className="lg:col-span-3 relative">
             <Search className="w-4 h-4 text-gold-400 absolute left-3.5 top-3.5" />
@@ -189,38 +209,35 @@ export const HomePage: React.FC = () => {
         </form>
 
         {/* Animated Live Counters */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 w-full lg:w-auto">
-            <div className="px-4 py-3 rounded-xl glass-panel">
-              <div className="text-gold-300 font-display font-bold text-2xl">
-                <AnimatedCounter value={totalProperties} />
-              </div>
-              <div className="text-slate-300 text-xs mt-0.5">Biens indexés</div>
+        <div className="mt-7 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 max-w-2xl">
+          <div className="px-4 py-3 rounded-xl glass-panel">
+            <div className="text-gold-300 font-display font-bold text-2xl">
+              <AnimatedCounter value={totalProperties} />
             </div>
-            <div className="px-4 py-3 rounded-xl glass-panel">
-              <div className="text-gold-300 font-display font-bold text-2xl">
-                <AnimatedCounter value={totalCities} duration={0.9} />
-              </div>
-              <div className="text-slate-300 text-xs mt-0.5">Villes du Maroc</div>
-            </div>
-            <div className="px-4 py-3 rounded-xl glass-panel">
-              <div className="text-gold-300 font-display font-bold text-2xl">
-                <AnimatedCounter value={totalNeighborhoods} duration={1.1} />
-              </div>
-              <div className="text-slate-300 text-xs mt-0.5">Quartiers PostGIS</div>
-            </div>
-            <div className="px-4 py-3 rounded-xl glass-panel">
-              <div className="text-gold-300 font-display font-bold text-2xl">
-                <AnimatedCounter value={totalAgencies} duration={0.8} />
-              </div>
-              <div className="text-slate-300 text-xs mt-0.5">Agences partenaires</div>
-            </div>
+            <div className="text-slate-300 text-xs mt-0.5">Biens disponibles</div>
           </div>
-          <ObservabilityBadge data={overview?.observability} label="Compteurs" onDarkHero />
+          <div className="px-4 py-3 rounded-xl glass-panel">
+            <div className="text-gold-300 font-display font-bold text-2xl">
+              <AnimatedCounter value={totalCities} duration={0.9} />
+            </div>
+            <div className="text-slate-300 text-xs mt-0.5">Villes couvertes</div>
+          </div>
+          <div className="px-4 py-3 rounded-xl glass-panel">
+            <div className="text-gold-300 font-display font-bold text-2xl">
+              <AnimatedCounter value={totalNeighborhoods} duration={1.1} />
+            </div>
+            <div className="text-slate-300 text-xs mt-0.5">Quartiers d&apos;exception</div>
+          </div>
+          <div className="px-4 py-3 rounded-xl glass-panel">
+            <div className="text-gold-300 font-display font-bold text-2xl">
+              <AnimatedCounter value={totalAgencies} duration={0.8} />
+            </div>
+            <div className="text-slate-300 text-xs mt-0.5">Agences partenaires</div>
+          </div>
         </div>
-      </MoroccanSkylineHero>
+      </HeroShowcase>
 
-      {/* Why PG + ES banner with scroll transition */}
+      {/* Pure Commercial Value Pillars */}
       <motion.section
         initial={shouldReduceMotion ? false : { opacity: 0.92, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -230,51 +247,94 @@ export const HomePage: React.FC = () => {
       >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200/90 dark:border-slate-700/80 shadow-lg hover:border-gold-500/40 transition">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mb-3">
-              <Database className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-gold-500/15 text-gold-600 dark:text-gold-400 flex items-center justify-center mb-3">
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white">
-              PostgreSQL + PostGIS (ACID)
+              Biens Vérifiés &amp; Certifiés
             </h3>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Source de vérité : agences, agents, propriétaires, biens, transactions finalisées uniques et visites sans
-              double réservation (contrainte GiST).
+              Chaque annonce est validée par nos agences partenaires avec localisation exacte, surfaces contrôlées et
+              prix transparents en Dirhams.
             </p>
           </div>
           <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200/90 dark:border-slate-700/80 shadow-lg hover:border-gold-500/40 transition">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3">
-              <Zap className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
+              <CalendarCheck2 className="w-5 h-5" />
             </div>
             <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white">
-              Elasticsearch + Percolator
+              Visites Privées Sur-Mesure
             </h3>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Recherche française tolérante aux fautes, facettes multi-critères instantanées, rayon/polygone carte et
-              alertes automatiques sur recherches sauvegardées.
+              Choisissez votre créneau horaire directement depuis la fiche du bien et recevez une confirmation dédiée
+              de votre conseiller immobilier.
             </p>
           </div>
           <div className="p-5 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200/90 dark:border-slate-700/80 shadow-lg hover:border-gold-500/40 transition flex flex-col justify-between">
             <div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
-                <Shield className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mb-3">
+                <BellRing className="w-5 h-5" />
               </div>
               <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white">
-                Outbox Fiable &amp; Dead-Letter Queue
+                Alertes Immobilières Temps Réel
               </h3>
               <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Synchronisation asynchrone idempotente avec backoff exponentiel, file des échecs rejouable et contrôle de
-                cohérence PG ↔ ES.
+                Enregistrez votre recherche par quartier, budget ou zone dessinée sur carte et soyez prévenu en
+                avant-première par e-mail.
               </p>
             </div>
             <Link
-              to="/architecture"
+              to="/recherche"
               className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-gold-600 dark:text-gold-400 hover:underline"
             >
-              Explorer l&apos;architecture <ArrowRight className="w-3.5 h-3.5" />
+              Démarrer une recherche <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>
       </motion.section>
+
+      {/* Interactive Furnished Interiors & Architectural Collections */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-16">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-gold-600 dark:text-gold-400">
+              Art de vivre &amp; Intérieurs
+            </span>
+            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+              Collections par style de bien
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Découvrez nos espaces meublés, riads d&apos;époque et résidences contemporaines.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {LIFESTYLE_COLLECTIONS.map((col) => (
+            <Link
+              key={col.title}
+              to={col.link}
+              className="group relative h-72 rounded-2xl overflow-hidden shadow-lg border border-slate-200/80 dark:border-slate-700/80"
+            >
+              <img
+                src={col.image}
+                alt={col.title}
+                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-navy-950 via-navy-950/45 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 p-5 text-white">
+                <h3 className="font-display text-xl font-bold group-hover:text-gold-300 transition">
+                  {col.title}
+                </h3>
+                <p className="mt-1 text-xs text-slate-200 leading-relaxed">{col.subtitle}</p>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-gold-300">
+                  Découvrir <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {/* Popular Neighborhoods Carousel */}
       {marketStats && (
@@ -302,14 +362,14 @@ export const HomePage: React.FC = () => {
                 Marché immobilier par ville (Prix moyen au m²)
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Calculé en direct par Elasticsearch en séparant Vente et Location.
+                Baromètre actualisé en Dirhams marocains séparant Vente et Location.
               </p>
             </div>
             <Link
               to="/dashboard"
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-gold-600 dark:text-gold-400 hover:underline"
             >
-              Voir le tableau de bord complet <ArrowRight className="w-4 h-4" />
+              Voir l&apos;observatoire complet <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
 
@@ -351,7 +411,7 @@ export const HomePage: React.FC = () => {
         </motion.section>
       )}
 
-      {/* Featured listings with 3D cards */}
+      {/* Featured listings with interactive photos + 3D tilt */}
       <motion.section
         initial={shouldReduceMotion ? false : { opacity: 0.92, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -367,9 +427,6 @@ export const HomePage: React.FC = () => {
             <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Building className="w-6 h-6 text-gold-500" /> Dernières annonces publiées
             </h2>
-            <div className="mt-2">
-              <ObservabilityBadge data={searchObs} label="Annonces récentes" />
-            </div>
           </div>
           <Link
             to="/recherche"

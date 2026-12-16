@@ -15,15 +15,15 @@ interface NeighborhoodCarouselProps {
   locationNeighborhoods: NeighborhoodMetric[];
 }
 
-const CITY_ACCENTS: Record<string, string> = {
-  Casablanca: "from-sky-500/20 via-navy-900 to-navy-950",
-  Rabat: "from-emerald-500/20 via-navy-900 to-navy-950",
-  Marrakech: "from-amber-500/25 via-rose-950/60 to-navy-950",
-  Tanger: "from-cyan-500/20 via-navy-900 to-navy-950",
-  Agadir: "from-orange-500/20 via-navy-900 to-navy-950",
-  "Fès": "from-gold-500/25 via-navy-900 to-navy-950",
-  "Meknès": "from-indigo-500/20 via-navy-900 to-navy-950",
-  "Tétouan": "from-teal-500/20 via-navy-900 to-navy-950",
+const CITY_PHOTOS: Record<string, string> = {
+  Casablanca: "/images/hero-villa-anfa.jpg",
+  Rabat: "/images/col-villa-piscine.jpg",
+  Marrakech: "/images/hero-riad-marrakech.jpg",
+  Tanger: "/images/hero-salon-rabat.jpg",
+  Agadir: "/images/hero-villa-tanger.jpg",
+  "Fès": "/images/col-riad-patio.jpg",
+  "Meknès": "/images/col-appart-meuble.jpg",
+  "Tétouan": "/images/col-duplex-design.jpg",
 };
 
 export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
@@ -60,7 +60,7 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
             Explorez les quartiers populaires
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Prix moyens au m² calculés par Elasticsearch (Vente &amp; Location séparés).
+            Estimation actualisée des prix moyens au m² par secteur (Vente &amp; Location).
           </p>
         </div>
 
@@ -69,7 +69,7 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
             type="button"
             onClick={() => scrollByAmount("left")}
             aria-label="Quartiers précédents"
-            className="p-2.5 rounded-full bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-gold-500 hover:text-gold-600 dark:hover:text-gold-400 transition shadow-sm"
+            className="p-2.5 rounded-full bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-gold-500 hover:text-gold-600 dark:hover:text-gold-400 transition shadow-sm cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -77,7 +77,7 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
             type="button"
             onClick={() => scrollByAmount("right")}
             aria-label="Quartiers suivants"
-            className="p-2.5 rounded-full bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-gold-500 hover:text-gold-600 dark:hover:text-gold-400 transition shadow-sm"
+            className="p-2.5 rounded-full bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-gold-500 hover:text-gold-600 dark:hover:text-gold-400 transition shadow-sm cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -90,24 +90,28 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
       >
         {venteNeighborhoods.slice(0, 14).map((item) => {
           const loc = locationLookup.get(`${item.city}::${item.neighborhood}`);
-          const gradient =
-            CITY_ACCENTS[item.city] || "from-gold-500/20 via-navy-900 to-navy-950";
+          const bgImg = CITY_PHOTOS[item.city] || CITY_PHOTOS.Casablanca;
 
           return (
             <motion.div
               key={`${item.city}-${item.neighborhood}`}
               whileHover={shouldReduceMotion ? undefined : { y: -4 }}
               transition={{ duration: 0.25 }}
-              className="snap-start shrink-0 w-[270px] sm:w-[290px]"
+              className="snap-start shrink-0 w-[275px] sm:w-[295px]"
             >
               <Link
                 to={`/recherche?city=${encodeURIComponent(item.city)}&neighborhood=${encodeURIComponent(item.neighborhood)}`}
-                className={`group block relative overflow-hidden rounded-2xl p-5 bg-[#0B132B] bg-gradient-to-br ${gradient} text-white border border-gold-500/30 hover:border-gold-400/80 shadow-lg transition-all duration-300`}
+                className="group block relative overflow-hidden rounded-2xl p-5 bg-navy-950 text-white border border-gold-500/30 hover:border-gold-400/80 shadow-lg transition-all duration-300"
               >
-                {/* Decorative Moroccan arch silhouette */}
-                <div className="absolute -right-6 -bottom-6 w-28 h-28 rounded-t-full border border-gold-400/15 bg-gold-400/5 pointer-events-none group-hover:scale-110 transition-transform duration-500" />
+                {/* Real photograph backdrop with editorial navy gradient */}
+                <img
+                  src={bgImg}
+                  alt={`${item.neighborhood}, ${item.city}`}
+                  className="absolute inset-0 w-full h-full object-cover opacity-45 group-hover:opacity-65 group-hover:scale-105 transition-all duration-500 pointer-events-none"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-navy-950 via-navy-950/70 to-navy-900/45 pointer-events-none" />
 
-                <div className="flex items-start justify-between gap-2">
+                <div className="relative z-10 flex items-start justify-between gap-2">
                   <div>
                     <div className="inline-flex items-center gap-1 text-[11px] uppercase tracking-widest text-gold-300 font-semibold">
                       <MapPin className="w-3 h-3" /> {item.city}
@@ -116,12 +120,12 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
                       {item.neighborhood}
                     </h3>
                   </div>
-                  <span className="p-2 rounded-full bg-white/10 text-gold-300 group-hover:bg-gold-500 group-hover:text-navy-950 transition">
+                  <span className="p-2 rounded-full bg-white/15 backdrop-blur-sm text-gold-300 group-hover:bg-gold-500 group-hover:text-navy-950 transition">
                     <ArrowUpRight className="w-4 h-4" />
                   </span>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-white/10 grid grid-cols-2 gap-2 text-xs">
+                <div className="relative z-10 mt-5 pt-3 border-t border-white/15 grid grid-cols-2 gap-2 text-xs">
                   <div>
                     <div className="text-slate-300">Vente / m²</div>
                     <div className="mt-0.5 font-mono font-bold text-gold-300 text-sm">
@@ -136,9 +140,9 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-3 text-[11px] text-slate-300 flex items-center justify-between">
-                  <span>{item.count.toLocaleString("fr-MA")} biens en vente</span>
-                  <span className="text-gold-300 font-medium group-hover:underline">Voir →</span>
+                <div className="relative z-10 mt-3 text-[11px] text-slate-200 flex items-center justify-between">
+                  <span>{item.count.toLocaleString("fr-MA")} biens disponibles</span>
+                  <span className="text-gold-300 font-semibold group-hover:underline">Explorer →</span>
                 </div>
               </Link>
             </motion.div>

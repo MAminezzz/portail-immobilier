@@ -1,7 +1,7 @@
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
-import { BedDouble, Heart, MapPin, Maximize2, Sparkles } from "lucide-react";
+import { BedDouble, ChevronLeft, ChevronRight, Heart, MapPin, Maximize2, Sparkles } from "lucide-react";
 import { formatMad } from "../api";
 import { PropertyItem } from "../types";
 
@@ -11,18 +11,24 @@ interface Props {
   onToggleFavorite?: (id: string) => void;
 }
 
-export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFavorite }) => {
-  const img =
-    property.images?.[0] ||
-    "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1000&q=80";
+const FALLBACK_GALLERY = [
+  "/images/hero-villa-tanger.jpg",
+  "/images/hero-salon-rabat.jpg",
+  "/images/col-duplex-design.jpg",
+];
 
+export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFavorite }) => {
+  const images =
+    property.images && property.images.length > 0 ? property.images : FALLBACK_GALLERY;
+
+  const [imgIndex, setImgIndex] = useState(0);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
-  const rotateX = useSpring(useTransform(mouseY, [-0.5, 0.5], [5, -5]), { stiffness: 260, damping: 24 });
-  const rotateY = useSpring(useTransform(mouseX, [-0.5, 0.5], [-5, 5]), { stiffness: 260, damping: 24 });
+  const rotateX = useSpring(useTransform(mouseY, [-0.5, 0.5], [4.5, -4.5]), { stiffness: 260, damping: 24 });
+  const rotateY = useSpring(useTransform(mouseX, [-0.5, 0.5], [-4.5, 4.5]), { stiffness: 260, damping: 24 });
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (shouldReduceMotion || !cardRef.current) return;
@@ -37,6 +43,18 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
     mouseY.set(0);
   };
 
+  const nextImage = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setImgIndex((prev) => (prev + 1) % images.length);
+  };
+
+  const prevImage = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setImgIndex((prev) => (prev - 1 + images.length) % images.length);
+  };
+
   return (
     <div style={{ perspective: 1000 }} className="h-full">
       <motion.div
@@ -48,16 +66,55 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
         transition={{ duration: 0.25 }}
         className="group h-full rounded-2xl overflow-hidden bg-white dark:bg-navy-800/95 border border-slate-200/90 dark:border-slate-700/80 hover:border-gold-500/50 shadow-sm hover:shadow-[0_20px_40px_-15px_rgba(11,19,43,0.28)] dark:hover:shadow-[0_20px_40px_-15px_rgba(212,175,55,0.16)] transition-shadow duration-300 flex flex-col will-change-transform"
       >
-        <div className="relative h-52 overflow-hidden">
+        <div className="relative h-56 overflow-hidden">
           <Link to={`/biens/${property.id}`} className="block w-full h-full">
             <img
-              src={img}
-              alt={property.title}
+              src={images[imgIndex]}
+              alt={`${property.title} — photo ${imgIndex + 1}`}
               className="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-700 ease-out"
               loading="lazy"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-navy-950/75 via-transparent to-navy-950/20 pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-t from-navy-950/80 via-transparent to-navy-950/20 pointer-events-none" />
           </Link>
+
+          {/* Interactive Real Photo Carousel Controls inside Property Card */}
+          {images.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={prevImage}
+                aria-label="Photo précédente"
+                className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute left-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-navy-950/70 hover:bg-gold-500 text-white hover:text-navy-950 transition shadow-md cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={nextImage}
+                aria-label="Photo suivante"
+                className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-navy-950/70 hover:bg-gold-500 text-white hover:text-navy-950 transition shadow-md cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <div className="absolute bottom-3 right-3 flex items-center gap-1.5 px-2 py-1 rounded-full bg-navy-950/60 backdrop-blur-sm">
+                {images.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setImgIndex(idx);
+                    }}
+                    aria-label={`Photo ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === imgIndex ? "w-4 bg-gold-400" : "w-1.5 bg-white/50 hover:bg-white"
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="absolute top-3 left-3 flex items-center gap-2">
             <span
@@ -81,7 +138,7 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
                 e.preventDefault();
                 onToggleFavorite(property.id);
               }}
-              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 dark:bg-navy-900/90 text-slate-700 dark:text-slate-200 hover:text-rose-500 hover:scale-110 transition shadow-md"
+              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 dark:bg-navy-900/90 text-slate-700 dark:text-slate-200 hover:text-rose-500 hover:scale-110 transition shadow-md cursor-pointer"
               title={isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"}
             >
               <Heart className={`w-4 h-4 ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`} />

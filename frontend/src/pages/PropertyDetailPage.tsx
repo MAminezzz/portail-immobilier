@@ -18,9 +18,8 @@ import {
   UserCheck,
 } from "lucide-react";
 import { apiFetch, formatMad } from "../api";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
 import { useAuth } from "../context/AuthContext";
-import { ObservabilityInfo, PropertyItem } from "../types";
+import { PropertyItem } from "../types";
 
 export const PropertyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -28,7 +27,7 @@ export const PropertyDetailPage: React.FC = () => {
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
 
-  const [prop, setProp] = useState<(PropertyItem & { observability?: ObservabilityInfo }) | null>(null);
+  const [prop, setProp] = useState<PropertyItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
 
@@ -38,14 +37,12 @@ export const PropertyDetailPage: React.FC = () => {
   });
   const [visitHour, setVisitHour] = useState("10:00");
   const [visitNotes, setVisitNotes] = useState("");
-  const [visitFeedback, setVisitFeedback] = useState<{ type: "ok" | "err"; text: string; obs?: ObservabilityInfo } | null>(
-    null
-  );
+  const [visitFeedback, setVisitFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     if (!id) return;
     setLoading(true);
-    apiFetch<PropertyItem & { observability?: ObservabilityInfo }>(`/api/properties/${id}`)
+    apiFetch<PropertyItem>(`/api/properties/${id}`)
       .then(setProp)
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -102,7 +99,7 @@ export const PropertyDetailPage: React.FC = () => {
     const start = new Date(`${visitDate}T${visitHour}:00`);
     const end = new Date(start.getTime() + 60 * 60 * 1000);
     try {
-      const res = await apiFetch<{ id: string; observability: ObservabilityInfo }>("/api/visits", {
+      const res = await apiFetch<{ id: string }>("/api/visits", {
         method: "POST",
         body: JSON.stringify({
           property_id: id,
@@ -113,8 +110,7 @@ export const PropertyDetailPage: React.FC = () => {
       });
       setVisitFeedback({
         type: "ok",
-        text: `Visite enregistrée avec succès (ID: ${res.id.slice(0, 8)}...). Aucun chevauchement détecté.`,
-        obs: res.observability,
+        text: `Visite enregistrée avec succès (Réf. ${res.id.slice(0, 8)}).`,
       });
     } catch (err) {
       setVisitFeedback({
@@ -137,7 +133,6 @@ export const PropertyDetailPage: React.FC = () => {
         <Link to="/recherche" className="inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300 hover:text-gold-500">
           <ArrowLeft className="w-4 h-4" /> Retour à la recherche
         </Link>
-        <ObservabilityBadge data={prop.observability} label="Fiche détaillée" />
       </div>
 
       {/* Gallery + Header */}
@@ -268,7 +263,7 @@ export const PropertyDetailPage: React.FC = () => {
 
           {/* Mini-map */}
           <div className="p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 shadow-sm">
-            <h2 className="font-bold text-slate-900 dark:text-white mb-3">Localisation PostGIS exacte</h2>
+            <h2 className="font-bold text-slate-900 dark:text-white mb-3">Localisation sur carte</h2>
             <div ref={mapElRef} className="w-full h-72 rounded-xl overflow-hidden" />
           </div>
         </div>
@@ -299,8 +294,7 @@ export const PropertyDetailPage: React.FC = () => {
               <Calendar className="w-5 h-5 text-gold-500" /> Organiser une visite (1h)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              La contrainte d&apos;exclusion GiST PostgreSQL garantit qu&apos;aucun créneau en double ne peut être réservé
-              pour ce bien ou cet agent.
+              Disponibilité vérifiée en temps réel avec confirmation directe de votre conseiller immobilier.
             </p>
             {user ? (
               <form onSubmit={handleBookVisit} className="space-y-3 text-sm">
@@ -344,17 +338,14 @@ export const PropertyDetailPage: React.FC = () => {
                 </button>
 
                 {visitFeedback && (
-                  <div className="space-y-2">
-                    <div
-                      className={`p-3 rounded-xl text-xs ${
-                        visitFeedback.type === "ok"
-                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
-                          : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/40"
-                      }`}
-                    >
-                      {visitFeedback.text}
-                    </div>
-                    {visitFeedback.obs && <ObservabilityBadge data={visitFeedback.obs} label="Visite" />}
+                  <div
+                    className={`p-3 rounded-xl text-xs ${
+                      visitFeedback.type === "ok"
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
+                        : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/40"
+                    }`}
+                  >
+                    {visitFeedback.text}
                   </div>
                 )}
               </form>

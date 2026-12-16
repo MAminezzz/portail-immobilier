@@ -2,9 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarCheck, CheckCircle, XCircle } from "lucide-react";
 import { apiFetch } from "../api";
-import { ObservabilityBadge } from "../components/ObservabilityBadge";
 import { useAuth } from "../context/AuthContext";
-import { ObservabilityInfo } from "../types";
 
 export const VisitsPage: React.FC = () => {
   const { user } = useAuth();
@@ -21,13 +19,11 @@ export const VisitsPage: React.FC = () => {
     status: string;
     notes: string | null;
   }>>([]);
-  const [obs, setObs] = useState<ObservabilityInfo | null>(null);
 
   const loadVisits = () => {
-    apiFetch<{ items: typeof visits; observability: ObservabilityInfo }>("/api/visits")
+    apiFetch<{ items: typeof visits }>("/api/visits")
       .then((res) => {
         setVisits(res.items);
-        setObs(res.observability);
       })
       .catch(() => {});
   };
@@ -51,11 +47,8 @@ export const VisitsPage: React.FC = () => {
           <CalendarCheck className="w-6 h-6 text-gold-500" /> Agenda des visites
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Intégrité garantie par les contraintes d&apos;exclusion PostgreSQL GiST (aucun créneau en double).
+          Suivez et confirmez vos rendez-vous de visite immobilière en temps réel.
         </p>
-        <div className="mt-2">
-          <ObservabilityBadge data={obs} label="Visites" />
-        </div>
       </div>
 
       <div className="space-y-3">
