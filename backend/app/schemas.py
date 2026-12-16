@@ -76,9 +76,62 @@ class PropertyUpdate(BaseModel):
     has_garden: bool | None = None
     has_pool: bool | None = None
     address: str | None = None
+    neighborhood_id: UUID | None = None
+    owner_id: UUID | None = None
     latitude: float | None = None
     longitude: float | None = None
     images: list[str] | None = None
+
+
+class OwnerCreate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=150)
+    email: EmailStr
+    phone: str = Field(min_length=6, max_length=40)
+    owner_type: str = Field(default="particulier", pattern="^(particulier|promoteur|entreprise)$")
+    city: str = Field(min_length=2, max_length=80)
+
+
+class OwnerUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, min_length=6, max_length=40)
+    owner_type: str | None = Field(default=None, pattern="^(particulier|promoteur|entreprise)$")
+    city: str | None = Field(default=None, min_length=2, max_length=80)
+
+
+class AgencyCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+    city: str = Field(min_length=2, max_length=80)
+    address: str = Field(min_length=4, max_length=255)
+    phone: str = Field(min_length=6, max_length=40)
+    email: EmailStr
+
+
+class AgencyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    city: str | None = Field(default=None, min_length=2, max_length=80)
+    address: str | None = Field(default=None, min_length=4, max_length=255)
+    phone: str | None = Field(default=None, min_length=6, max_length=40)
+    email: EmailStr | None = None
+
+
+class AgentCreate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=150)
+    email: EmailStr
+    password: str = Field(min_length=6, max_length=128)
+    phone: str | None = None
+    agency_id: UUID
+    license_number: str = Field(min_length=3, max_length=60)
+    specialty: str = Field(default="Résidentiel", max_length=120)
+
+
+class AgentUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    phone: str | None = None
+    agency_id: UUID | None = None
+    license_number: str | None = Field(default=None, min_length=3, max_length=60)
+    specialty: str | None = Field(default=None, max_length=120)
+    is_active: bool | None = None
 
 
 class GeoPointIn(BaseModel):

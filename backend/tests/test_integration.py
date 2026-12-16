@@ -203,3 +203,268 @@ def test_visit_no_double_booking_and_percolator_alert():
     )
     assert d.status_code == 200
     time.sleep(2.5)
+
+
+def test_percolator_match_vs_non_match_and_deduplication():
+    client_token = _login("client@atlasimmo.ma", "AtlasClient2026!")
+    agent_token = _login("agent.casa@atlasimmo.ma", "AtlasAgent2026!")
+
+    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods", timeout=10).json()["items"]
+    anfa = next(n for n in nbs if n["name"] == "Anfa" and n["city"] == "Casablanca")
+    gueliz = next(n for n in nbs if n["name"] == "Guéliz" and n["city"] == "Marrakech")
+
+    # 1. Create a specific saved search using radius + pool + max price around Anfa
+    ss_resp = httpx.post(
+        f"{API_URL}/api/saved-searches",
+        headers={"Authorization": f"Bearer {client_token}"},
+        json={
+            "name": "Test Percolator Villa Anfa Piscine",
+            "criteria": {
+                "city": "Casablanca",
+                "transaction_type": "vente",
+                "property_type": "villa",
+                "has_pool": True,
+                "max_price": 8000000,
+                "center_lat": anfa["center_lat"],
+                "center_lon": anfa["center_lon"],
+                "radius_km": 4,
+            },
+            "email_alerts": True,
+        },
+        timeout=10,
+    )
+    assert ss_resp.status_code == 201, ss_resp.text
+    ss_id = ss_resp.json()["id"]
+
+    # 2. Publish a MATCHING villa in Anfa
+    p_match = httpx.post(
+        f"{API_URL}/api/properties",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={
+            "title": "Villa Percolator Match Anfa Piscine",
+            "description": "Magnifique villa contemporaine avec piscine à Anfa correspondant exactement à l'alerte.",
+            "transaction_type": "vente",
+            "property_type": "villa",
+            "price_mad": 6500000,
+            "surface_m2": 320,
+            "rooms": 7,
+            "bedrooms": 4,
+            "bathrooms": 4,
+            "city": "Casablanca",
+            "neighborhood_id": anfa["id"],
+            "address": "8 Rue Anfa Prestige",
+            "latitude": anfa["center_lat"],
+            "longitude": anfa["center_lon"],
+            "has_pool": True,
+        },
+        timeout=10,
+    )
+    assert p_match.status_code == 201, p_match.text
+    match_id = p_match.json()["id"]
+
+    # 3. Publish a NON-MATCHING apartment in Marrakech (wrong city, wrong type, no pool)
+    p_nomatch = httpx.post(
+        f"{API_URL}/api/properties",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={
+            "title": "Studio Percolator Non-Match Guéliz",
+            "description": "Studio urbain à Marrakech ne devant pas déclencher l'alerte villa Casablanca.",
+            "transaction_type": "location",
+            "property_type": "studio",
+            "price_mad": 4500,
+            "surface_m2": 40,
+            "rooms": 1,
+            "bedrooms": 1,
+            "bathrooms": 1,
+            "city": "Marrakech",
+            "neighborhood_id": gueliz["id"],
+            "address": "10 Avenue Mohammed V, Guéliz",
+            "latitude": gueliz["center_lat"],
+            "longitude": gueliz["center_lon"],
+            "has_pool": False,
+        },
+        timeout=10,
+    )
+    assert p_nomatch.status_code == 201, p_nomatch.text
+    nomatch_id = p_nomatch.json()["id"]
+
+    try:
+        matched_alerts = []
+        for _ in range(12):
+            alerts = httpx.get(
+                f"{API_URL}/api/alerts",
+                headers={"Authorization": f"Bearer {client_token}"},
+                timeout=10,
+            ).json()["items"]
+            matched_alerts = [a for a in alerts if a["saved_search_id"] == ss_id]
+            if any(a["property_id"] == match_id for a in matched_alerts):
+                break
+            time.sleep(1)
+
+        assert len([a for a in matched_alerts if a["property_id"] == match_id]) == 1
+        assert not any(a["property_id"] == nomatch_id for a in matched_alerts)
+
+        # Updating the matching property must NOT create a duplicate alert (UNIQUE saved_search_id, property_id)
+        upd = httpx.put(
+            f"{API_URL}/api/properties/{match_id}",
+            headers={"Authorization": f"Bearer {agent_token}"},
+            json={"price_mad": 6450000},
+            timeout=10,
+        )
+        assert upd.status_code == 200
+        time.sleep(2.5)
+        alerts_after = httpx.get(
+            f"{API_URL}/api/alerts",
+            headers={"Authorization": f"Bearer {client_token}"},
+            timeout=10,
+        ).json()["items"]
+        assert len([a for a in alerts_after if a["saved_search_id"] == ss_id and a["property_id"] == match_id]) == 1
+    finally:
+        httpx.delete(f"{API_URL}/api/saved-searches/{ss_id}", headers={"Authorization": f"Bearer {client_token}"}, timeout=10)
+        httpx.delete(f"{API_URL}/api/properties/{match_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10)
+        httpx.delete(f"{API_URL}/api/properties/{nomatch_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10)
+        time.sleep(2.0)
+
+
+def test_rbac_roles_and_agent_admin_workflows():
+    client_token = _login("client@atlasimmo.ma", "AtlasClient2026!")
+    agent_token = _login("agent.casa@atlasimmo.ma", "AtlasAgent2026!")
+    admin_token = _login("admin@atlasimmo.ma", "AtlasAdmin2026!")
+
+    # 1. Visitor (unauthenticated) must receive 401 on protected routes
+    assert httpx.get(f"{API_URL}/api/alerts", timeout=10).status_code == 401
+    assert httpx.post(f"{API_URL}/api/saved-searches", json={"name": "x", "criteria": {}}, timeout=10).status_code == 401
+    assert httpx.post(f"{API_URL}/api/reference/owners", json={"full_name": "X", "email": "x@x.ma", "phone": "06000000", "city": "Rabat"}, timeout=10).status_code == 401
+
+    # 2. Client must receive 403 on Agent & Admin endpoints
+    assert httpx.post(f"{API_URL}/api/reference/owners", headers={"Authorization": f"Bearer {client_token}"}, json={"full_name": "X", "email": "x@x.ma", "phone": "06000000", "city": "Rabat"}, timeout=10).status_code == 403
+    assert httpx.post(f"{API_URL}/api/reference/agencies", headers={"Authorization": f"Bearer {client_token}"}, json={"name": "A", "city": "Rabat", "address": "Rue 1", "phone": "05370000", "email": "a@a.ma"}, timeout=10).status_code == 403
+
+    # 3. Agent cannot access Admin-only agency/agent creation (403)
+    assert httpx.post(f"{API_URL}/api/reference/agencies", headers={"Authorization": f"Bearer {agent_token}"}, json={"name": "A", "city": "Rabat", "address": "Rue 1", "phone": "05370000", "email": "a@a.ma"}, timeout=10).status_code == 403
+
+    # 4. Agent Owner CRUD + Property Create/Edit/Archive + Transaction removing property from Search
+    owner_r = httpx.post(
+        f"{API_URL}/api/reference/owners",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={"full_name": "Propriétaire RBAC Test", "email": "prop.rbac@atlasimmo.ma", "phone": "+212611223344", "owner_type": "particulier", "city": "Casablanca"},
+        timeout=10,
+    )
+    assert owner_r.status_code == 201, owner_r.text
+    owner_id = owner_r.json()["id"]
+
+    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods?city=Casablanca", timeout=10).json()["items"]
+    anfa = next(n for n in nbs if n["name"] == "Anfa")
+
+    unique_title = "Appartement RBAC UniqueTest7788"
+    prop_r = httpx.post(
+        f"{API_URL}/api/properties",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={
+            "title": unique_title,
+            "description": "Annonce créée pour test RBAC archivage et finalisation de transaction.",
+            "transaction_type": "vente",
+            "property_type": "appartement",
+            "price_mad": 2100000,
+            "surface_m2": 105,
+            "rooms": 4,
+            "bedrooms": 2,
+            "bathrooms": 2,
+            "city": "Casablanca",
+            "neighborhood_id": anfa["id"],
+            "address": "22 Boulevard Anfa",
+            "latitude": anfa["center_lat"],
+            "longitude": anfa["center_lon"],
+            "images": ["/images/hero-villa-anfa.jpg", "/images/gal-salon-luxe.jpg"],
+            "owner_id": owner_id,
+        },
+        timeout=10,
+    )
+    assert prop_r.status_code == 201, prop_r.text
+    prop_id = prop_r.json()["id"]
+
+    # Wait for worker to index into ES
+    found = False
+    for _ in range(8):
+        s_res = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+        if any(it["id"] == prop_id for it in s_res["items"]):
+            found = True
+            break
+        time.sleep(1)
+    assert found, "Newly created property should appear in Elasticsearch search"
+
+    # Archive property -> disappears from search
+    arch = httpx.put(
+        f"{API_URL}/api/properties/{prop_id}",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={"status": "archive"},
+        timeout=10,
+    )
+    assert arch.status_code == 200
+    time.sleep(2.5)
+    s_arch = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+    assert not any(it["id"] == prop_id for it in s_arch["items"]), "Archived property must disappear from search"
+
+    # Republish then record & finalize a sale -> disappears again from search
+    httpx.put(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, json={"status": "disponible"}, timeout=10)
+    time.sleep(2.0)
+    clients = httpx.get(f"{API_URL}/api/reference/clients", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10).json()
+    client_id = clients[0]["id"]
+    tx_r = httpx.post(
+        f"{API_URL}/api/transactions",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={"property_id": prop_id, "client_id": client_id, "transaction_type": "vente", "amount_mad": 2100000, "commission_mad": 52500},
+        timeout=10,
+    )
+    assert tx_r.status_code == 201, tx_r.text
+    tx_id = tx_r.json()["id"]
+    fin_r = httpx.patch(
+        f"{API_URL}/api/transactions/{tx_id}/status",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        json={"status": "finalisee"},
+        timeout=10,
+    )
+    assert fin_r.status_code == 200
+    assert fin_r.json()["property_status"] == "vendu"
+    time.sleep(2.5)
+    s_sold = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+    assert not any(it["id"] == prop_id for it in s_sold["items"]), "Sold property must disappear from search"
+
+    # 5. Admin creates & deletes an Agency and Agent
+    ag_r = httpx.post(
+        f"{API_URL}/api/reference/agencies",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"name": "Agence RBAC Admin", "city": "Rabat", "address": "10 Avenue Mohammed VI", "phone": "+212537112233", "email": "rbac.agency@atlasimmo.ma"},
+        timeout=10,
+    )
+    assert ag_r.status_code == 201, ag_r.text
+    new_agency_id = ag_r.json()["id"]
+
+    agent_r = httpx.post(
+        f"{API_URL}/api/reference/agents",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"full_name": "Agent RBAC Test", "email": "agent.rbac@atlasimmo.ma", "password": "Password123!", "phone": "+212699887766", "agency_id": new_agency_id, "license_number": "LIC-RBAC-999", "specialty": "Villas"},
+        timeout=10,
+    )
+    assert agent_r.status_code == 201, agent_r.text
+    new_agent_id = agent_r.json()["id"]
+
+    assert httpx.delete(f"{API_URL}/api/reference/agents/{new_agent_id}", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).status_code == 200
+    assert httpx.delete(f"{API_URL}/api/reference/agencies/{new_agency_id}", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).status_code == 200
+
+    # Cleanup test property (delete tx first via direct DB or leave clean) and owner if unlinked
+    from app.db import SessionLocal
+    from app.models import Transaction
+    db = SessionLocal()
+    try:
+        tx_obj = db.query(Transaction).filter(Transaction.id == tx_id).first()
+        if tx_obj:
+            db.delete(tx_obj)
+            db.commit()
+    finally:
+        db.close()
+
+    assert httpx.delete(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10).status_code == 200
+    assert httpx.delete(f"{API_URL}/api/reference/owners/{owner_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10).status_code == 200
+    time.sleep(2.0)
+

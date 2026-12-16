@@ -220,7 +220,7 @@ def create_property(
         )
 
     agent = get_agent_for_user(db, user)
-    if payload.agent_id:
+    if user.role == "admin" and payload.agent_id:
         agent = db.get(Agent, payload.agent_id)
     if agent is None:
         agent = db.query(Agent).first()
@@ -304,9 +304,35 @@ def update_property(
             raise HTTPException(status_code=403, detail="Vous ne pouvez modifier que vos propres annonces")
 
     data = payload.model_dump(exclude_unset=True)
+    if "neighborhood_id" in data and data["neighborhood_id"] is not None:
+        nb = db.get(Neighborhood, data["neighborhood_id"])
+        if not nb:
+            raise HTTPException(status_code=404, detail="Quartier introuvable")
+        prop.neighborhood_id = nb.id
+        prop.neighborhood = nb.name
+        prop.city = nb.city
+        if "latitude" not in data:
+            prop.latitude = nb.center_lat
+        if "longitude" not in data:
+            prop.longitude = nb.center_lon
+
     for k, v in data.items():
+        if k == "neighborhood_id":
+            continue
         setattr(prop, k, v)
-    if "latitude" in data or "longitude" in data:
+
+    if "latitude" in data or "longitude" in data or "neighborhood_id" in data:
+        contained = db.execute(
+            text(
+                "SELECT ST_Contains(boundary, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)) FROM neighborhoods WHERE id = :nid"
+            ),
+            {"lon": prop.longitude, "lat": prop.latitude, "nid": str(prop.neighborhood_id)},
+        ).scalar()
+        if not contained:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Les coordonnées ne appartiennent pas au polygone du quartier sélectionné.",
+            )
         prop.location = f"SRID=4326;POINT({prop.longitude} {prop.latitude})"
 
     db.flush()

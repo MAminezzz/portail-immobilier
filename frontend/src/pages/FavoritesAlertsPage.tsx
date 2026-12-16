@@ -7,28 +7,34 @@ import { PropertyItem } from "../types";
 
 export const FavoritesAlertsPage: React.FC = () => {
   const [favorites, setFavorites] = useState<Array<{ property: PropertyItem }>>([]);
-  const [searches, setSearches] = useState<Array<{ id: string; name: string; criteria: Record<string, unknown>; is_active: boolean; email_alerts: boolean }>>([]);
-  const [alerts, setAlerts] = useState<Array<{
-    id: string;
-    saved_search_name: string;
-    property_id: string;
-    property_title: string;
-    property_city: string;
-    property_neighborhood: string;
-    price_mad: number;
-    transaction_type: string;
-    is_read: boolean;
-    email_sent_at: string | null;
-    created_at: string;
-  }>>([]);
+  const [searches, setSearches] = useState<
+    Array<{ id: string; name: string; criteria: Record<string, unknown>; is_active: boolean; email_alerts: boolean }>
+  >([]);
+  const [alerts, setAlerts] = useState<
+    Array<{
+      id: string;
+      saved_search_name: string;
+      property_id: string;
+      property_title: string;
+      property_city: string;
+      property_neighborhood: string;
+      price_mad: number;
+      transaction_type: string;
+      is_read: boolean;
+      email_sent_at: string | null;
+      created_at: string;
+    }>
+  >([]);
 
   const loadAll = () => {
-    apiFetch<{ items: Array<{ property: PropertyItem }> }>("/api/favorites").then((r) => setFavorites(r.items)).catch(() => {});
-    apiFetch<{ items: typeof searches }>("/api/saved-searches").then((r) => setSearches(r.items)).catch(() => {});
+    apiFetch<{ items: Array<{ property: PropertyItem }> }>("/api/favorites")
+      .then((r) => setFavorites(r.items))
+      .catch(() => {});
+    apiFetch<{ items: typeof searches }>("/api/saved-searches")
+      .then((r) => setSearches(r.items))
+      .catch(() => {});
     apiFetch<{ items: typeof alerts }>("/api/alerts")
-      .then((r) => {
-        setAlerts(r.items);
-      })
+      .then((r) => setAlerts(r.items))
       .catch(() => {});
   };
 
@@ -51,6 +57,11 @@ export const FavoritesAlertsPage: React.FC = () => {
     loadAll();
   };
 
+  const markRead = async (alertId: string) => {
+    await apiFetch(`/api/alerts/${alertId}/read`, { method: "PATCH" });
+    loadAll();
+  };
+
   const markAllRead = async () => {
     await apiFetch("/api/alerts/read-all", { method: "POST" });
     loadAll();
@@ -62,53 +73,72 @@ export const FavoritesAlertsPage: React.FC = () => {
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-gold-600 dark:text-gold-400">
+              Notifications personnalisées
+            </span>
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-navy-900 dark:text-white flex items-center gap-2.5">
               <Bell className="w-6 h-6 text-gold-500" /> Mes Alertes Immobilières
             </h1>
           </div>
-          <div className="flex items-center gap-2">
-            {alerts.some((a) => !a.is_read) && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold"
-              >
-                <CheckCheck className="w-4 h-4" /> Tout marquer lu
-              </button>
-            )}
-          </div>
+          {alerts.some((a) => !a.is_read) && (
+            <button
+              type="button"
+              onClick={markAllRead}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300 dark:border-gold-500/30 text-xs font-semibold hover:border-gold-500 transition cursor-pointer"
+            >
+              <CheckCheck className="w-4 h-4 text-gold-500" /> Tout marquer lu
+            </button>
+          )}
         </div>
 
         {alerts.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-500">
+          <div className="p-6 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300 dark:border-gold-500/20 text-sm text-slate-600 dark:text-slate-300">
             Aucune alerte déclenchée pour l&apos;instant. Dès qu&apos;un nouveau bien correspond à l&apos;une de vos
-            recherches sauvegardées ci-dessous, vous recevez automatiquement une alerte et un e-mail.
+            recherches sauvegardées ci-dessous, vous recevez automatiquement une alerte ici et un e-mail.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {alerts.map((a) => (
-              <Link
+              <div
                 key={a.id}
-                to={`/biens/${a.property_id}`}
-                className={`p-4 rounded-2xl border transition block ${
+                className={`p-4 rounded-2xl border transition flex flex-col justify-between gap-2 ${
                   a.is_read
-                    ? "bg-white dark:bg-navy-800 border-slate-200 dark:border-slate-700"
-                    : "bg-gold-500/10 border-gold-500/50"
+                    ? "bg-ivory-50 dark:bg-navy-800 border-ivory-300 dark:border-slate-700"
+                    : "bg-gold-500/10 border-gold-500/60 shadow-sm"
                 }`}
               >
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-gold-600 dark:text-gold-400">{a.saved_search_name}</span>
-                  {a.email_sent_at && (
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                      <Mail className="w-3.5 h-3.5" /> E-mail envoyé
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {a.email_sent_at && (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                        <Mail className="w-3.5 h-3.5" /> E-mail envoyé
+                      </span>
+                    )}
+                    {!a.is_read && (
+                      <button
+                        type="button"
+                        onClick={() => markRead(a.id)}
+                        className="px-2 py-0.5 rounded-full bg-gold-500 text-navy-950 font-semibold text-[10px] cursor-pointer"
+                      >
+                        Marquer lu
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-1 font-bold text-slate-900 dark:text-white">{a.property_title}</div>
-                <div className="text-xs text-slate-500 mt-1">
+                <Link
+                  to={`/biens/${a.property_id}`}
+                  onClick={() => {
+                    if (!a.is_read) markRead(a.id);
+                  }}
+                  className="font-display font-bold text-base text-navy-900 dark:text-white hover:text-gold-600 dark:hover:text-gold-400"
+                >
+                  {a.property_title}
+                </Link>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   {a.property_neighborhood}, {a.property_city} · {formatMad(a.price_mad, a.transaction_type)}
                 </div>
-              </Link>
+              </div>
             ))}
           </div>
         )}
@@ -116,53 +146,79 @@ export const FavoritesAlertsPage: React.FC = () => {
 
       {/* Saved searches */}
       <section className="space-y-4">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-          Mes recherches sauvegardées
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-navy-900 dark:text-white">
+          Mes recherches sauvegardées ({searches.length})
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {searches.map((s) => (
-            <div key={s.id} className="p-4 rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="font-bold text-sm text-slate-900 dark:text-white">{s.name}</div>
-                <button type="button" onClick={() => deleteSearch(s.id)} className="text-slate-400 hover:text-rose-500">
-                  <Trash2 className="w-4 h-4" />
-                </button>
+        {searches.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300 dark:border-gold-500/20 text-sm text-slate-600 dark:text-slate-300">
+            Aucune recherche sauvegardée. Rendez-vous sur la page{" "}
+            <Link to="/recherche" className="text-gold-600 dark:text-gold-400 font-semibold hover:underline">
+              Rechercher
+            </Link>{" "}
+            et cliquez sur « Créer une alerte ».
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {searches.map((s) => (
+              <div
+                key={s.id}
+                className="p-4 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300 dark:border-gold-500/20 space-y-2.5 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-bold text-sm text-navy-900 dark:text-white">{s.name}</div>
+                  <button
+                    type="button"
+                    onClick={() => deleteSearch(s.id)}
+                    className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                    aria-label="Supprimer cette recherche sauvegardée"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <pre className="text-[11px] font-mono bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent p-2.5 rounded-xl overflow-x-auto">
+                  {JSON.stringify(s.criteria)}
+                </pre>
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleSearch(s.id)}
+                    className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer ${
+                      s.is_active ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {s.is_active ? "Active" : "En pause"}
+                  </button>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {s.email_alerts ? "E-mail + In-app" : "In-app seul"}
+                  </span>
+                </div>
               </div>
-              <pre className="text-[11px] font-mono bg-slate-50 dark:bg-navy-900 p-2 rounded-lg overflow-x-auto">
-                {JSON.stringify(s.criteria)}
-              </pre>
-              <div className="flex items-center justify-between text-xs pt-1">
-                <button
-                  type="button"
-                  onClick={() => toggleSearch(s.id)}
-                  className={`px-2.5 py-1 rounded-full font-semibold ${
-                    s.is_active ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-200 text-slate-600"
-                  }`}
-                >
-                  {s.is_active ? "Active" : "En pause"}
-                </button>
-                <span className="text-slate-500">{s.email_alerts ? "E-mail + In-app" : "In-app seul"}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Favorites */}
       <section className="space-y-4">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-navy-900 dark:text-white flex items-center gap-2">
           <Heart className="w-5 h-5 text-rose-500" /> Mes favoris ({favorites.length})
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {favorites.map((f) => (
-            <PropertyCard
-              key={f.property.id}
-              property={f.property}
-              isFavorite
-              onToggleFavorite={removeFav}
-            />
-          ))}
-        </div>
+        {favorites.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300 dark:border-gold-500/20 text-sm text-slate-600 dark:text-slate-300">
+            Vous n&apos;avez pas encore ajouté de bien en favori.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {favorites.map((f) => (
+              <PropertyCard
+                key={f.property.id}
+                property={f.property}
+                isFavorite
+                onToggleFavorite={removeFav}
+              />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

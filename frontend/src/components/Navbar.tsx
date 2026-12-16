@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { apiFetch } from "../api";
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
@@ -28,6 +29,22 @@ export const Navbar: React.FC = () => {
   const [dark, setDark] = useState(() => localStorage.getItem("atlas_theme") === "dark");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+
+  useEffect(() => {
+    if (!user) {
+      setUnreadAlerts(0);
+      return;
+    }
+    const fetchUnread = () => {
+      apiFetch<{ unread_count: number }>("/api/alerts")
+        .then((res) => setUnreadAlerts(res.unread_count || 0))
+        .catch(() => {});
+    };
+    fetchUnread();
+    const timer = setInterval(fetchUnread, 15000);
+    return () => clearInterval(timer);
+  }, [user, location.pathname]);
 
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, { stiffness: 180, damping: 28, restDelta: 0.001 });
@@ -121,6 +138,16 @@ export const Navbar: React.FC = () => {
                   <span className="relative z-10 inline-flex items-center gap-1.5">
                     <Icon className="w-4 h-4" />
                     {item.label}
+                    {item.to === "/favoris-alertes" && unreadAlerts > 0 && (
+                      <span
+                        aria-label={`${unreadAlerts} alertes non lues`}
+                        className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                          isActive ? "bg-navy-950 text-gold-300" : "bg-rose-500 text-white shadow"
+                        }`}
+                      >
+                        {unreadAlerts}
+                      </span>
+                    )}
                   </span>
                 </NavLink>
               );
