@@ -401,9 +401,14 @@ def test_rbac_roles_and_agent_admin_workflows():
         timeout=10,
     )
     assert arch.status_code == 200
-    time.sleep(2.5)
-    s_arch = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
-    assert not any(it["id"] == prop_id for it in s_arch["items"]), "Archived property must disappear from search"
+    archived_gone = False
+    for _ in range(10):
+        s_arch = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+        if not any(it["id"] == prop_id for it in s_arch["items"]):
+            archived_gone = True
+            break
+        time.sleep(0.8)
+    assert archived_gone, "Archived property must disappear from search"
 
     # Republish then record & finalize a sale -> disappears again from search
     httpx.put(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, json={"status": "disponible"}, timeout=10)
@@ -426,9 +431,14 @@ def test_rbac_roles_and_agent_admin_workflows():
     )
     assert fin_r.status_code == 200
     assert fin_r.json()["property_status"] == "vendu"
-    time.sleep(2.5)
-    s_sold = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
-    assert not any(it["id"] == prop_id for it in s_sold["items"]), "Sold property must disappear from search"
+    sold_gone = False
+    for _ in range(10):
+        s_sold = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+        if not any(it["id"] == prop_id for it in s_sold["items"]):
+            sold_gone = True
+            break
+        time.sleep(0.8)
+    assert sold_gone, "Sold property must disappear from search"
 
     # 5. Admin creates & deletes an Agency and Agent
     ag_r = httpx.post(

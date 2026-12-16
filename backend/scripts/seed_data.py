@@ -189,6 +189,20 @@ def seed_all(target_count: int = TARGET_PROPERTIES, force: bool = False) -> None
         db.close()
         return
 
+    es = get_es_client()
+    for attempt in range(30):
+        try:
+            if es.ping():
+                break
+        except Exception:
+            pass
+        if attempt == 0:
+            print("Waiting for Elasticsearch to be ready...")
+        time.sleep(2)
+    else:
+        db.close()
+        raise RuntimeError("Elasticsearch did not become ready within 60s.")
+
     print("Cleaning partial data before fresh deterministic seed...")
     db.execute(
         text(
