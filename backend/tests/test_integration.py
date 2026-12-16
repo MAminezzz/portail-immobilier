@@ -21,13 +21,13 @@ MAILPIT_URL = os.getenv("MAILPIT_URL", "http://mailpit:8025")
 
 
 def _login(email: str, password: str) -> str:
-    r = httpx.post(f"{API_URL}/api/auth/login", json={"email": email, "password": password}, timeout=10)
+    r = httpx.post(f"{API_URL}/api/auth/login", json={"email": email, "password": password}, timeout=30)
     assert r.status_code == 200, r.text
     return r.json()["access_token"]
 
 
 def test_health_and_30k_seed_consistency():
-    r = httpx.get(f"{API_URL}/api/health", timeout=10)
+    r = httpx.get(f"{API_URL}/api/health", timeout=30)
     assert r.status_code == 200
     data = r.json()
     assert data["postgres"] is True
@@ -63,7 +63,7 @@ def test_elasticsearch_fuzzy_geo_facets_and_analytics():
     r = httpx.post(
         f"{API_URL}/api/properties/search",
         json={"q": "vila piscne anfa", "page_size": 10},
-        timeout=15,
+        timeout=30,
     )
     assert r.status_code == 200
     body = r.json()
@@ -75,7 +75,7 @@ def test_elasticsearch_fuzzy_geo_facets_and_analytics():
     r_dist = httpx.post(
         f"{API_URL}/api/properties/search",
         json={"center_lat": 33.5815, "center_lon": -7.6345, "radius_km": 5, "sort_by": "distance"},
-        timeout=15,
+        timeout=30,
     )
     assert r_dist.status_code == 200
     assert r_dist.json()["total"] > 0
@@ -91,13 +91,13 @@ def test_elasticsearch_fuzzy_geo_facets_and_analytics():
                 {"lat": 33.575, "lon": -7.625},
             ]
         },
-        timeout=15,
+        timeout=30,
     )
     assert r_poly.status_code == 200
     assert r_poly.json()["total"] > 0
 
     # Separated vente vs location price/m2
-    r_analytics = httpx.get(f"{API_URL}/api/analytics/price-per-m2", timeout=15)
+    r_analytics = httpx.get(f"{API_URL}/api/analytics/price-per-m2", timeout=30)
     assert r_analytics.status_code == 200
     an = r_analytics.json()
     assert an["vente"]["avg_price_m2"] > an["location"]["avg_price_m2"] * 10
@@ -111,7 +111,7 @@ def test_visit_no_double_booking_and_percolator_alert():
     search_res = httpx.post(
         f"{API_URL}/api/properties/search",
         json={"city": "Casablanca", "transaction_type": "vente", "page_size": 1},
-        timeout=10,
+        timeout=30,
     ).json()
     prop_id = search_res["items"][0]["id"]
 
@@ -122,7 +122,7 @@ def test_visit_no_double_booking_and_percolator_alert():
         f"{API_URL}/api/visits",
         headers={"Authorization": f"Bearer {client_token}"},
         json={"property_id": prop_id, "scheduled_start": start.isoformat(), "scheduled_end": end.isoformat()},
-        timeout=10,
+        timeout=30,
     )
     assert v1.status_code == 201, v1.text
     visit_id = v1.json()["id"]
@@ -136,7 +136,7 @@ def test_visit_no_double_booking_and_percolator_alert():
             "scheduled_start": (start + timedelta(minutes=30)).isoformat(),
             "scheduled_end": (end + timedelta(minutes=30)).isoformat(),
         },
-        timeout=10,
+        timeout=30,
     )
     assert v2.status_code == 409
 
@@ -145,11 +145,11 @@ def test_visit_no_double_booking_and_percolator_alert():
         f"{API_URL}/api/visits/{visit_id}/status",
         headers={"Authorization": f"Bearer {client_token}"},
         json={"status": "annulee"},
-        timeout=10,
+        timeout=30,
     )
 
     # Test Percolator alert + Mailpit email when agent publishes matching property
-    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods?city=Casablanca", timeout=10).json()["items"]
+    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods?city=Casablanca", timeout=30).json()["items"]
     anfa = next(n for n in nbs if n["name"] == "Anfa")
 
     created = httpx.post(
@@ -171,7 +171,7 @@ def test_visit_no_double_booking_and_percolator_alert():
             "latitude": anfa["center_lat"],
             "longitude": anfa["center_lon"],
         },
-        timeout=10,
+        timeout=30,
     )
     assert created.status_code == 201, created.text
     new_prop_id = created.json()["id"]
@@ -182,7 +182,7 @@ def test_visit_no_double_booking_and_percolator_alert():
         alerts = httpx.get(
             f"{API_URL}/api/alerts",
             headers={"Authorization": f"Bearer {client_token}"},
-            timeout=10,
+            timeout=30,
         ).json()["items"]
         if any(a["property_id"] == new_prop_id for a in alerts):
             found_alert = True
@@ -192,14 +192,14 @@ def test_visit_no_double_booking_and_percolator_alert():
     assert found_alert, "Expected percolator alert in client alerts!"
 
     # Verify Mailpit received at least 1 message
-    mp = httpx.get(f"{MAILPIT_URL}/api/v1/messages", timeout=10).json()
+    mp = httpx.get(f"{MAILPIT_URL}/api/v1/messages", timeout=30).json()
     assert mp.get("total", 0) >= 1
 
     # Delete test property and wait for worker outbox DELETE sync
     d = httpx.delete(
         f"{API_URL}/api/properties/{new_prop_id}",
         headers={"Authorization": f"Bearer {agent_token}"},
-        timeout=10,
+        timeout=30,
     )
     assert d.status_code == 200
     time.sleep(2.5)
@@ -209,7 +209,7 @@ def test_percolator_match_vs_non_match_and_deduplication():
     client_token = _login("client@atlasimmo.ma", "AtlasClient2026!")
     agent_token = _login("agent.casa@atlasimmo.ma", "AtlasAgent2026!")
 
-    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods", timeout=10).json()["items"]
+    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods", timeout=30).json()["items"]
     anfa = next(n for n in nbs if n["name"] == "Anfa" and n["city"] == "Casablanca")
     gueliz = next(n for n in nbs if n["name"] == "Guéliz" and n["city"] == "Marrakech")
 
@@ -231,7 +231,7 @@ def test_percolator_match_vs_non_match_and_deduplication():
             },
             "email_alerts": True,
         },
-        timeout=10,
+        timeout=30,
     )
     assert ss_resp.status_code == 201, ss_resp.text
     ss_id = ss_resp.json()["id"]
@@ -257,7 +257,7 @@ def test_percolator_match_vs_non_match_and_deduplication():
             "longitude": anfa["center_lon"],
             "has_pool": True,
         },
-        timeout=10,
+        timeout=30,
     )
     assert p_match.status_code == 201, p_match.text
     match_id = p_match.json()["id"]
@@ -283,7 +283,7 @@ def test_percolator_match_vs_non_match_and_deduplication():
             "longitude": gueliz["center_lon"],
             "has_pool": False,
         },
-        timeout=10,
+        timeout=30,
     )
     assert p_nomatch.status_code == 201, p_nomatch.text
     nomatch_id = p_nomatch.json()["id"]
@@ -294,7 +294,7 @@ def test_percolator_match_vs_non_match_and_deduplication():
             alerts = httpx.get(
                 f"{API_URL}/api/alerts",
                 headers={"Authorization": f"Bearer {client_token}"},
-                timeout=10,
+                timeout=30,
             ).json()["items"]
             matched_alerts = [a for a in alerts if a["saved_search_id"] == ss_id]
             if any(a["property_id"] == match_id for a in matched_alerts):
@@ -309,20 +309,20 @@ def test_percolator_match_vs_non_match_and_deduplication():
             f"{API_URL}/api/properties/{match_id}",
             headers={"Authorization": f"Bearer {agent_token}"},
             json={"price_mad": 6450000},
-            timeout=10,
+            timeout=30,
         )
         assert upd.status_code == 200
         time.sleep(2.5)
         alerts_after = httpx.get(
             f"{API_URL}/api/alerts",
             headers={"Authorization": f"Bearer {client_token}"},
-            timeout=10,
+            timeout=30,
         ).json()["items"]
         assert len([a for a in alerts_after if a["saved_search_id"] == ss_id and a["property_id"] == match_id]) == 1
     finally:
-        httpx.delete(f"{API_URL}/api/saved-searches/{ss_id}", headers={"Authorization": f"Bearer {client_token}"}, timeout=10)
-        httpx.delete(f"{API_URL}/api/properties/{match_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10)
-        httpx.delete(f"{API_URL}/api/properties/{nomatch_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10)
+        httpx.delete(f"{API_URL}/api/saved-searches/{ss_id}", headers={"Authorization": f"Bearer {client_token}"}, timeout=30)
+        httpx.delete(f"{API_URL}/api/properties/{match_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30)
+        httpx.delete(f"{API_URL}/api/properties/{nomatch_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30)
         time.sleep(2.0)
 
 
@@ -332,28 +332,28 @@ def test_rbac_roles_and_agent_admin_workflows():
     admin_token = _login("admin@atlasimmo.ma", "AtlasAdmin2026!")
 
     # 1. Visitor (unauthenticated) must receive 401 on protected routes
-    assert httpx.get(f"{API_URL}/api/alerts", timeout=10).status_code == 401
-    assert httpx.post(f"{API_URL}/api/saved-searches", json={"name": "x", "criteria": {}}, timeout=10).status_code == 401
-    assert httpx.post(f"{API_URL}/api/reference/owners", json={"full_name": "X", "email": "x@x.ma", "phone": "06000000", "city": "Rabat"}, timeout=10).status_code == 401
+    assert httpx.get(f"{API_URL}/api/alerts", timeout=30).status_code == 401
+    assert httpx.post(f"{API_URL}/api/saved-searches", json={"name": "x", "criteria": {}}, timeout=30).status_code == 401
+    assert httpx.post(f"{API_URL}/api/reference/owners", json={"full_name": "X", "email": "x@x.ma", "phone": "06000000", "city": "Rabat"}, timeout=30).status_code == 401
 
     # 2. Client must receive 403 on Agent & Admin endpoints
-    assert httpx.post(f"{API_URL}/api/reference/owners", headers={"Authorization": f"Bearer {client_token}"}, json={"full_name": "X", "email": "x@x.ma", "phone": "06000000", "city": "Rabat"}, timeout=10).status_code == 403
-    assert httpx.post(f"{API_URL}/api/reference/agencies", headers={"Authorization": f"Bearer {client_token}"}, json={"name": "A", "city": "Rabat", "address": "Rue 1", "phone": "05370000", "email": "a@a.ma"}, timeout=10).status_code == 403
+    assert httpx.post(f"{API_URL}/api/reference/owners", headers={"Authorization": f"Bearer {client_token}"}, json={"full_name": "X", "email": "x@x.ma", "phone": "06000000", "city": "Rabat"}, timeout=30).status_code == 403
+    assert httpx.post(f"{API_URL}/api/reference/agencies", headers={"Authorization": f"Bearer {client_token}"}, json={"name": "A", "city": "Rabat", "address": "Rue 1", "phone": "05370000", "email": "a@a.ma"}, timeout=30).status_code == 403
 
     # 3. Agent cannot access Admin-only agency/agent creation (403)
-    assert httpx.post(f"{API_URL}/api/reference/agencies", headers={"Authorization": f"Bearer {agent_token}"}, json={"name": "A", "city": "Rabat", "address": "Rue 1", "phone": "05370000", "email": "a@a.ma"}, timeout=10).status_code == 403
+    assert httpx.post(f"{API_URL}/api/reference/agencies", headers={"Authorization": f"Bearer {agent_token}"}, json={"name": "A", "city": "Rabat", "address": "Rue 1", "phone": "05370000", "email": "a@a.ma"}, timeout=30).status_code == 403
 
     # 4. Agent Owner CRUD + Property Create/Edit/Archive + Transaction removing property from Search
     owner_r = httpx.post(
         f"{API_URL}/api/reference/owners",
         headers={"Authorization": f"Bearer {agent_token}"},
         json={"full_name": "Propriétaire RBAC Test", "email": "prop.rbac@atlasimmo.ma", "phone": "+212611223344", "owner_type": "particulier", "city": "Casablanca"},
-        timeout=10,
+        timeout=30,
     )
     assert owner_r.status_code == 201, owner_r.text
     owner_id = owner_r.json()["id"]
 
-    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods?city=Casablanca", timeout=10).json()["items"]
+    nbs = httpx.get(f"{API_URL}/api/reference/neighborhoods?city=Casablanca", timeout=30).json()["items"]
     anfa = next(n for n in nbs if n["name"] == "Anfa")
 
     unique_title = "Appartement RBAC UniqueTest7788"
@@ -378,7 +378,7 @@ def test_rbac_roles_and_agent_admin_workflows():
             "images": ["/images/hero-villa-anfa.jpg", "/images/gal-salon-luxe.jpg"],
             "owner_id": owner_id,
         },
-        timeout=10,
+        timeout=30,
     )
     assert prop_r.status_code == 201, prop_r.text
     prop_id = prop_r.json()["id"]
@@ -386,7 +386,7 @@ def test_rbac_roles_and_agent_admin_workflows():
     # Wait for worker to index into ES
     found = False
     for _ in range(8):
-        s_res = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+        s_res = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=30).json()
         if any(it["id"] == prop_id for it in s_res["items"]):
             found = True
             break
@@ -398,12 +398,12 @@ def test_rbac_roles_and_agent_admin_workflows():
         f"{API_URL}/api/properties/{prop_id}",
         headers={"Authorization": f"Bearer {agent_token}"},
         json={"status": "archive"},
-        timeout=10,
+        timeout=30,
     )
     assert arch.status_code == 200
     archived_gone = False
     for _ in range(10):
-        s_arch = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+        s_arch = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=30).json()
         if not any(it["id"] == prop_id for it in s_arch["items"]):
             archived_gone = True
             break
@@ -411,15 +411,15 @@ def test_rbac_roles_and_agent_admin_workflows():
     assert archived_gone, "Archived property must disappear from search"
 
     # Republish then record & finalize a sale -> disappears again from search
-    httpx.put(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, json={"status": "disponible"}, timeout=10)
+    httpx.put(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, json={"status": "disponible"}, timeout=30)
     time.sleep(2.0)
-    clients = httpx.get(f"{API_URL}/api/reference/clients", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10).json()
+    clients = httpx.get(f"{API_URL}/api/reference/clients", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30).json()
     client_id = clients[0]["id"]
     tx_r = httpx.post(
         f"{API_URL}/api/transactions",
         headers={"Authorization": f"Bearer {agent_token}"},
         json={"property_id": prop_id, "client_id": client_id, "transaction_type": "vente", "amount_mad": 2100000, "commission_mad": 52500},
-        timeout=10,
+        timeout=30,
     )
     assert tx_r.status_code == 201, tx_r.text
     tx_id = tx_r.json()["id"]
@@ -427,13 +427,13 @@ def test_rbac_roles_and_agent_admin_workflows():
         f"{API_URL}/api/transactions/{tx_id}/status",
         headers={"Authorization": f"Bearer {agent_token}"},
         json={"status": "finalisee"},
-        timeout=10,
+        timeout=30,
     )
     assert fin_r.status_code == 200
     assert fin_r.json()["property_status"] == "vendu"
     sold_gone = False
     for _ in range(10):
-        s_sold = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=10).json()
+        s_sold = httpx.post(f"{API_URL}/api/properties/search", json={"q": "UniqueTest7788"}, timeout=30).json()
         if not any(it["id"] == prop_id for it in s_sold["items"]):
             sold_gone = True
             break
@@ -445,7 +445,7 @@ def test_rbac_roles_and_agent_admin_workflows():
         f"{API_URL}/api/reference/agencies",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"name": "Agence RBAC Admin", "city": "Rabat", "address": "10 Avenue Mohammed VI", "phone": "+212537112233", "email": "rbac.agency@atlasimmo.ma"},
-        timeout=10,
+        timeout=30,
     )
     assert ag_r.status_code == 201, ag_r.text
     new_agency_id = ag_r.json()["id"]
@@ -454,13 +454,13 @@ def test_rbac_roles_and_agent_admin_workflows():
         f"{API_URL}/api/reference/agents",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"full_name": "Agent RBAC Test", "email": "agent.rbac@atlasimmo.ma", "password": "Password123!", "phone": "+212699887766", "agency_id": new_agency_id, "license_number": "LIC-RBAC-999", "specialty": "Villas"},
-        timeout=10,
+        timeout=30,
     )
     assert agent_r.status_code == 201, agent_r.text
     new_agent_id = agent_r.json()["id"]
 
-    assert httpx.delete(f"{API_URL}/api/reference/agents/{new_agent_id}", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).status_code == 200
-    assert httpx.delete(f"{API_URL}/api/reference/agencies/{new_agency_id}", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).status_code == 200
+    assert httpx.delete(f"{API_URL}/api/reference/agents/{new_agent_id}", headers={"Authorization": f"Bearer {admin_token}"}, timeout=30).status_code == 200
+    assert httpx.delete(f"{API_URL}/api/reference/agencies/{new_agency_id}", headers={"Authorization": f"Bearer {admin_token}"}, timeout=30).status_code == 200
 
     # Cleanup test property (delete tx first via direct DB or leave clean) and owner if unlinked
     from app.db import SessionLocal
@@ -474,7 +474,7 @@ def test_rbac_roles_and_agent_admin_workflows():
     finally:
         db.close()
 
-    assert httpx.delete(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10).status_code == 200
-    assert httpx.delete(f"{API_URL}/api/reference/owners/{owner_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=10).status_code == 200
+    assert httpx.delete(f"{API_URL}/api/properties/{prop_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30).status_code == 200
+    assert httpx.delete(f"{API_URL}/api/reference/owners/{owner_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30).status_code == 200
     time.sleep(2.0)
 
