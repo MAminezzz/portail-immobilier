@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import L from "leaflet";
 import {
+  AlertCircle,
   ArrowLeft,
   Bath,
   BedDouble,
@@ -9,6 +10,8 @@ import {
   Calendar,
   Car,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   MapPin,
   Maximize2,
@@ -18,8 +21,9 @@ import {
   UserCheck,
 } from "lucide-react";
 import { apiFetch, formatMad } from "../api";
+import { PropertyCard } from "../components/PropertyCard";
 import { useAuth } from "../context/AuthContext";
-import { PropertyItem } from "../types";
+import { PropertyItem, SearchResponse } from "../types";
 
 export const PropertyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -28,7 +32,10 @@ export const PropertyDetailPage: React.FC = () => {
   const mapRef = useRef<L.Map | null>(null);
 
   const [prop, setProp] = useState<PropertyItem | null>(null);
+  const [similar, setSimilar] = useState<PropertyItem[]>([]);
+  const [activePhoto, setActivePhoto] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
 
   const [visitDate, setVisitDate] = useState(() => {
@@ -42,9 +49,31 @@ export const PropertyDetailPage: React.FC = () => {
   useEffect(() => {
     if (!id) return;
     setLoading(true);
+    setLoadError(null);
+    setActivePhoto(0);
+    setSimilar([]);
+
     apiFetch<PropertyItem>(`/api/properties/${id}`)
-      .then(setProp)
-      .catch(() => {})
+      .then((item) => {
+        setProp(item);
+        return apiFetch<SearchResponse>("/api/properties/search", {
+          method: "POST",
+          body: JSON.stringify({
+            city: item.city,
+            transaction_type: item.transaction_type,
+            property_type: item.property_type,
+            page: 1,
+            page_size: 6,
+            sort_by: "newest",
+          }),
+        });
+      })
+      .then((simRes) => {
+        setSimilar(simRes.items.filter((x) => x.id !== id).slice(0, 3));
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : "Impossible de charger ce bien.");
+      })
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -56,7 +85,11 @@ export const PropertyDetailPage: React.FC = () => {
   }, [user, id]);
 
   useEffect(() => {
-    if (!prop || !mapElRef.current || mapRef.current) return;
+    if (!prop || loading || !mapElRef.current) return;
+    if (mapRef.current) {
+      mapRef.current.remove();
+      mapRef.current = null;
+    }
     const lat = prop.latitude ?? prop.location.lat;
     const lon = prop.longitude ?? prop.location.lon;
     const map = L.map(mapElRef.current, { center: [lat, lon], zoom: 14 });
@@ -65,21 +98,23 @@ export const PropertyDetailPage: React.FC = () => {
     }).addTo(map);
     L.circleMarker([lat, lon], {
       radius: 10,
-      color: "#0B132B",
+      color: "#0D1B36",
       weight: 3,
-      fillColor: "#D4AF37",
+      fillColor: "#DFB84D",
       fillOpacity: 1,
     })
       .addTo(map)
       .bindPopup(`<b>${prop.title}</b><br/>${prop.address}`)
       .openPopup();
     mapRef.current = map;
+    const t = setTimeout(() => map.invalidateSize(), 150);
 
     return () => {
+      clearTimeout(t);
       map.remove();
       mapRef.current = null;
     };
-  }, [prop]);
+  }, [prop, loading]);
 
   const toggleFavorite = async () => {
     if (!user || !id) return;
@@ -94,7 +129,7 @@ export const PropertyDetailPage: React.FC = () => {
 
   const handleBookVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!id) return;
+    if (!user || !id) return;
     setVisitFeedback(null);
     const start = new Date(`${visitDate}T${visitHour}:00`);
     const end = new Date(start.getTime() + 60 * 60 * 1000);
@@ -121,36 +156,98 @@ export const PropertyDetailPage: React.FC = () => {
   };
 
   if (loading) {
-    return <div className="max-w-6xl mx-auto p-8 text-center text-slate-500">Chargement de la fiche bien...</div>;
-  }
-  if (!prop) {
-    return <div className="max-w-6xl mx-auto p-8 text-center text-rose-500">Bien introuvable.</div>;
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6" aria-busy="true">
+        <div className="h-6 w-40 rounded-lg bg-ivory-200 dark:bg-navy-800 animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 h-96 rounded-2xl bg-ivory-200 dark:bg-navy-800 animate-pulse" />
+          <div className="h-96 rounded-2xl bg-ivory-200 dark:bg-navy-800 animate-pulse" />
+        </div>
+      </div>
+    );
   }
 
+  if (loadError || !prop) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 text-rose-600 flex items-center justify-center">
+          <AlertCircle className="w-7 h-7" />
+        </div>
+        <h1 className="font-display text-2xl font-bold text-navy-900 dark:text-white">
+          {loadError || "Bien introuvable"}
+        </h1>
+        <Link
+          to="/recherche"
+          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-navy-900 text-gold-300 text-sm font-semibold"
+        >
+          <ArrowLeft className="w-4 h-4" /> Retour à la recherche
+        </Link>
+      </div>
+    );
+  }
+
+  const gallery =
+    prop.images && prop.images.length > 0
+      ? prop.images
+      : ["/images/hero-villa-anfa.jpg", "/images/gal-salon-luxe.jpg", "/images/gal-suite-parentale.jpg"];
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link to="/recherche" className="inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300 hover:text-gold-500">
+        <Link
+          to="/recherche"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-gold-600 transition"
+        >
           <ArrowLeft className="w-4 h-4" /> Retour à la recherche
         </Link>
       </div>
 
-      {/* Gallery + Header */}
+      {/* Interactive Gallery */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 h-80 sm:h-[420px] rounded-2xl overflow-hidden shadow">
-          <img src={prop.images?.[0]} alt={prop.title} className="w-full h-full object-cover" />
+        <div className="lg:col-span-2 relative h-80 sm:h-[440px] rounded-2xl overflow-hidden shadow-lg border border-ivory-300 dark:border-gold-500/20 group">
+          <img
+            src={gallery[activePhoto]}
+            alt={`${prop.title} — vue ${activePhoto + 1}`}
+            className="w-full h-full object-cover transition-transform duration-500"
+          />
+          {gallery.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActivePhoto((p) => (p - 1 + gallery.length) % gallery.length)}
+                aria-label="Photo précédente"
+                className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-navy-950/70 hover:bg-gold-400 text-white hover:text-navy-950 transition shadow cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePhoto((p) => (p + 1) % gallery.length)}
+                aria-label="Photo suivante"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-navy-950/70 hover:bg-gold-400 text-white hover:text-navy-950 transition shadow cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+              <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-navy-950/75 text-gold-300 text-xs font-mono">
+                {activePhoto + 1} / {gallery.length}
+              </div>
+            </>
+          )}
         </div>
-        <div className="grid grid-rows-2 gap-4 h-80 sm:h-[420px]">
-          <img
-            src={prop.images?.[1] || prop.images?.[0]}
-            alt={prop.title}
-            className="w-full h-full object-cover rounded-2xl shadow"
-          />
-          <img
-            src={prop.images?.[2] || prop.images?.[0]}
-            alt={prop.title}
-            className="w-full h-full object-cover rounded-2xl shadow"
-          />
+        <div className="grid grid-cols-2 lg:grid-cols-1 lg:grid-rows-2 gap-4 h-40 lg:h-[440px]">
+          {gallery.slice(0, 2).map((src, idx) => (
+            <button
+              key={`${src}-${idx}`}
+              type="button"
+              onClick={() => setActivePhoto(idx)}
+              aria-label={`Afficher photo ${idx + 1}`}
+              className={`relative rounded-2xl overflow-hidden shadow border-2 transition cursor-pointer ${
+                activePhoto === idx ? "border-gold-500" : "border-transparent opacity-85 hover:opacity-100"
+              }`}
+            >
+              <img src={src} alt={`${prop.title} miniature ${idx + 1}`} className="w-full h-full object-cover" />
+            </button>
+          ))}
         </div>
       </div>
 
@@ -163,7 +260,7 @@ export const PropertyDetailPage: React.FC = () => {
                   <span className="px-2.5 py-1 rounded-full bg-navy-900 text-gold-400 font-semibold uppercase">
                     {prop.transaction_type}
                   </span>
-                  <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-navy-900 capitalize font-medium">
+                  <span className="px-2.5 py-1 rounded-full bg-ivory-200 dark:bg-navy-900 capitalize font-medium">
                     {prop.property_type}
                   </span>
                   <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold capitalize">
@@ -171,7 +268,9 @@ export const PropertyDetailPage: React.FC = () => {
                   </span>
                   <span className="font-mono text-slate-400">{prop.reference_code}</span>
                 </div>
-                <h1 className="mt-3 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">{prop.title}</h1>
+                <h1 className="mt-3 font-display text-2xl sm:text-3xl font-bold text-navy-900 dark:text-white">
+                  {prop.title}
+                </h1>
                 <p className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
                   <MapPin className="w-4 h-4 text-gold-500" /> {prop.address}
                 </p>
@@ -188,10 +287,10 @@ export const PropertyDetailPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={toggleFavorite}
-                    className={`mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                    className={`mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                       isFavorite
                         ? "bg-rose-500/15 border-rose-500/40 text-rose-600"
-                        : "border-slate-300 dark:border-slate-600 hover:border-rose-400"
+                        : "border-ivory-300 dark:border-slate-600 hover:border-rose-400"
                     }`}
                   >
                     <Heart className={`w-4 h-4 ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`} />
@@ -202,32 +301,36 @@ export const PropertyDetailPage: React.FC = () => {
             </div>
 
             <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-navy-900 flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent flex items-center gap-2">
                 <Maximize2 className="w-4 h-4 text-gold-500" />
                 <div>
                   <div className="text-xs text-slate-500">Surface</div>
                   <div className="font-bold">{prop.surface_m2} m²</div>
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-navy-900 flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent flex items-center gap-2">
                 <BedDouble className="w-4 h-4 text-gold-500" />
                 <div>
                   <div className="text-xs text-slate-500">Chambres / Pièces</div>
-                  <div className="font-bold">{prop.bedrooms} ch. / {prop.rooms} p.</div>
+                  <div className="font-bold">
+                    {prop.bedrooms} ch. / {prop.rooms} p.
+                  </div>
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-navy-900 flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent flex items-center gap-2">
                 <Bath className="w-4 h-4 text-gold-500" />
                 <div>
                   <div className="text-xs text-slate-500">Salles de bain</div>
                   <div className="font-bold">{prop.bathrooms}</div>
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-navy-900 flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-gold-500" />
                 <div>
                   <div className="text-xs text-slate-500">Étage</div>
-                  <div className="font-bold">{prop.floor !== null && prop.floor !== undefined ? `${prop.floor}e` : "N/A"}</div>
+                  <div className="font-bold">
+                    {prop.floor !== null && prop.floor !== undefined ? `${prop.floor}e` : "N/A"}
+                  </div>
                 </div>
               </div>
             </div>
@@ -256,14 +359,14 @@ export const PropertyDetailPage: React.FC = () => {
             </div>
 
             <div className="mt-6">
-              <h2 className="font-bold text-slate-900 dark:text-white mb-2">Description</h2>
+              <h2 className="font-bold text-navy-900 dark:text-white mb-2">Description</h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{prop.description}</p>
             </div>
           </div>
 
           {/* Mini-map */}
           <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm">
-            <h2 className="font-bold text-slate-900 dark:text-white mb-3">Localisation sur carte</h2>
+            <h2 className="font-bold text-navy-900 dark:text-white mb-3">Localisation sur carte</h2>
             <div ref={mapElRef} className="w-full h-72 rounded-xl overflow-hidden" />
           </div>
         </div>
@@ -276,7 +379,7 @@ export const PropertyDetailPage: React.FC = () => {
                 <UserCheck className="w-5 h-5" />
               </div>
               <div>
-                <div className="font-bold text-slate-900 dark:text-white">{prop.agent?.full_name || "Agent AtlasImmo"}</div>
+                <div className="font-bold text-navy-900 dark:text-white">{prop.agent?.full_name || "Agent AtlasImmo"}</div>
                 <div className="text-xs text-slate-500">{prop.agency?.name}</div>
               </div>
             </div>
@@ -284,13 +387,19 @@ export const PropertyDetailPage: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5 text-gold-500" /> {prop.agent?.phone || prop.agency?.phone}
               </div>
-              <div>Licence : <span className="font-mono">{prop.agent?.license_number}</span></div>
-              {prop.owner && <div>Propriétaire : {prop.owner.full_name} ({prop.owner.owner_type})</div>}
+              <div>
+                Licence : <span className="font-mono">{prop.agent?.license_number}</span>
+              </div>
+              {prop.owner && (
+                <div>
+                  Propriétaire : {prop.owner.full_name} ({prop.owner.owner_type})
+                </div>
+              )}
             </div>
           </div>
 
           <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-gold-500/40 shadow-[0_14px_34px_-14px_rgba(201,154,46,0.25)] space-y-4">
-            <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <h3 className="font-bold text-navy-900 dark:text-white flex items-center gap-2">
               <Calendar className="w-5 h-5 text-gold-500" /> Organiser une visite (1h)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -299,46 +408,58 @@ export const PropertyDetailPage: React.FC = () => {
             {user ? (
               <form onSubmit={handleBookVisit} className="space-y-3 text-sm">
                 <div>
-                  <label className="block text-xs font-medium mb-1">Date souhaitée</label>
+                  <label htmlFor="visit-date" className="block text-xs font-medium mb-1">
+                    Date souhaitée
+                  </label>
                   <input
+                    id="visit-date"
                     type="date"
                     required
                     value={visitDate}
                     onChange={(e) => setVisitDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-slate-700"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-slate-700"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Créneau horaire</label>
+                  <label htmlFor="visit-hour" className="block text-xs font-medium mb-1">
+                    Créneau horaire
+                  </label>
                   <select
+                    id="visit-hour"
                     value={visitHour}
                     onChange={(e) => setVisitHour(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-slate-700"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-slate-700"
                   >
                     {["09:00", "10:00", "11:00", "14:00", "15:00", "16:00", "17:00"].map((h) => (
-                      <option key={h} value={h}>{h} – {Number(h.slice(0, 2)) + 1}:00</option>
+                      <option key={h} value={h}>
+                        {h} – {Number(h.slice(0, 2)) + 1}:00
+                      </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Notes (optionnel)</label>
+                  <label htmlFor="visit-notes" className="block text-xs font-medium mb-1">
+                    Notes (optionnel)
+                  </label>
                   <textarea
+                    id="visit-notes"
                     rows={2}
                     value={visitNotes}
                     onChange={(e) => setVisitNotes(e.target.value)}
                     placeholder="Questions ou précisions..."
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-slate-700"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-slate-700"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold transition shadow"
+                  className="w-full py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold transition shadow cursor-pointer"
                 >
                   Réserver ce créneau
                 </button>
 
                 {visitFeedback && (
                   <div
+                    role="status"
                     className={`p-3 rounded-xl text-xs ${
                       visitFeedback.type === "ok"
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
@@ -360,6 +481,33 @@ export const PropertyDetailPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Similar Properties Section */}
+      {similar.length > 0 && (
+        <section className="pt-8 border-t border-ivory-300 dark:border-gold-500/20 space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-[0.2em] text-gold-600 dark:text-gold-400">
+                À découvrir également
+              </span>
+              <h2 className="mt-1 font-display text-2xl font-bold text-navy-900 dark:text-white">
+                Biens similaires à {prop.city}
+              </h2>
+            </div>
+            <Link
+              to={`/recherche?city=${encodeURIComponent(prop.city)}&transaction_type=${prop.transaction_type}`}
+              className="text-sm font-semibold text-gold-600 dark:text-gold-400 hover:underline"
+            >
+              Voir tout à {prop.city} →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {similar.map((item) => (
+              <PropertyCard key={item.id} property={item} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

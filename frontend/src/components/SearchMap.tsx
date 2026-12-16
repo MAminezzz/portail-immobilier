@@ -1,28 +1,43 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { CircleDot, Eraser, Pentagon, Check } from "lucide-react";
+import { Check, CircleDot, Eraser, LocateFixed, Pentagon, Undo2 } from "lucide-react";
 import { formatMad } from "../api";
 import { GeoPoint, NeighborhoodSpec, PropertyItem } from "../types";
 
 interface Props {
   properties: PropertyItem[];
   neighborhoods: NeighborhoodSpec[];
+  selectedCity?: string;
   selectedNeighborhood?: string;
   activePolygon?: GeoPoint[];
   radiusCenter?: GeoPoint | null;
   radiusKm?: number;
+  heightClass?: string;
   onApplyPolygon: (pts: GeoPoint[]) => void;
   onApplyRadius: (lat: number, lon: number, radiusKm: number) => void;
   onClearGeo: () => void;
 }
 
+const CITY_FALLBACK_COORDS: Record<string, GeoPoint> = {
+  Casablanca: { lat: 33.5883, lon: -7.6114 },
+  Rabat: { lat: 33.9985, lon: -6.8495 },
+  Marrakech: { lat: 31.6355, lon: -8.0125 },
+  Tanger: { lat: 35.776, lon: -5.8065 },
+  Agadir: { lat: 30.4025, lon: -9.5915 },
+  "Fès": { lat: 34.0355, lon: -4.9995 },
+  "Meknès": { lat: 33.8935, lon: -5.547 },
+  "Tétouan": { lat: 35.573, lon: -5.368 },
+};
+
 export const SearchMap: React.FC<Props> = ({
   properties,
   neighborhoods,
+  selectedCity,
   selectedNeighborhood,
   activePolygon,
   radiusCenter,
   radiusKm = 5,
+  heightClass = "h-[460px] lg:h-[640px]",
   onApplyPolygon,
   onApplyRadius,
   onClearGeo,
@@ -35,6 +50,9 @@ export const SearchMap: React.FC<Props> = ({
   const [mode, setMode] = useState<"browse" | "polygon" | "radius">("browse");
   const [draftPoints, setDraftPoints] = useState<GeoPoint[]>([]);
   const [localRadiusKm, setLocalRadiusKm] = useState<number>(radiusKm);
+  const [zoomLevel, setZoomLevel] = useState<number>(6);
+  const [geoNotice, setGeoNotice] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
 
   useEffect(() => {
     setLocalRadiusKm(radiusKm);
@@ -53,12 +71,25 @@ export const SearchMap: React.FC<Props> = ({
     markersLayerRef.current = L.layerGroup().addTo(map);
     geoLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    setZoomLevel(map.getZoom());
+
+    const onZoom = () => setZoomLevel(map.getZoom());
+    map.on("zoomend", onZoom);
 
     return () => {
+      map.off("zoomend", onZoom);
       map.remove();
       mapRef.current = null;
     };
   }, []);
+
+  // Re-invalidate Leaflet dimensions when container switches layout modes
+  useEffect(() => {
+    const t = setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [heightClass, properties.length]);
 
   // Map click handler based on mode
   useEffect(() => {
@@ -70,6 +101,7 @@ export const SearchMap: React.FC<Props> = ({
       if (mode === "polygon") {
         setDraftPoints((prev) => [...prev, pt]);
       } else if (mode === "radius") {
+        setGeoNotice(null);
         onApplyRadius(pt.lat, pt.lon, localRadiusKm);
       }
     };
@@ -79,47 +111,114 @@ export const SearchMap: React.FC<Props> = ({
     };
   }, [mode, localRadiusKm, onApplyRadius]);
 
-  // Render property markers
+  // "Autour d'ici" handler with browser geolocation + graceful city fallback
+  const handleAroundHere = () => {
+    setGeoNotice(null);
+    setMode("radius");
+    const fallbackPt =
+      (selectedNeighborhood && neighborhoods.find((n) => n.name === selectedNeighborhood))
+        ? {
+            lat: neighborhoods.find((n) => n.name === selectedNeighborhood)!.center_lat,
+            lon: neighborhoods.find((n) => n.name === selectedNeighborhood)!.center_lon,
+          }
+        : (selectedCity && CITY_FALLBACK_COORDS[selectedCity]) || CITY_FALLBACK_COORDS.Casablanca;
+
+    if (!("geolocation" in navigator)) {
+      setGeoNotice("Géolocalisation indisponible : centré sur le secteur actif.");
+      onApplyRadius(fallbackPt.lat, fallbackPt.lon, localRadiusKm);
+      mapRef.current?.setView([fallbackPt.lat, fallbackPt.lon], 13);
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lon = Number(pos.coords.longitude.toFixed(6));
+        onApplyRadius(lat, lon, localRadiusKm);
+        mapRef.current?.setView([lat, lon], 13);
+      },
+      () => {
+        setLocating(false);
+        setGeoNotice("Position GPS refusée : rayon centré sur le secteur affiché (cliquez sur la carte pour déplacer).");
+        onApplyRadius(fallbackPt.lat, fallbackPt.lon, localRadiusKm);
+        mapRef.current?.setView([fallbackPt.lat, fallbackPt.lon], 13);
+      },
+      { enableHighAccuracy: false, timeout: 4500, maximumAge: 60000 }
+    );
+  };
+
+  // Render property markers WITH zoom-adaptive marker clustering
   useEffect(() => {
     const layer = markersLayerRef.current;
     const map = mapRef.current;
     if (!layer || !map) return;
     layer.clearLayers();
 
-    const boundsPts: L.LatLngExpression[] = [];
-    properties.forEach((p) => {
+    const validProps = properties.filter((p) => {
       const lat = p.location?.lat ?? p.latitude;
       const lon = p.location?.lon ?? p.longitude;
-      if (lat === undefined || lon === undefined) return;
-      boundsPts.push([lat, lon]);
-
-      const marker = L.circleMarker([lat, lon], {
-        radius: 7,
-        color: "#0B132B",
-        weight: 2,
-        fillColor: p.transaction_type === "vente" ? "#D4AF37" : "#10B981",
-        fillOpacity: 0.92,
-      });
-
-      const img = p.images?.[0] || "";
-      const popupHtml = `
-        <div style="min-width:210px;font-family:sans-serif">
-          ${img ? `<img src="${img}" style="width:100%;height:90px;object-fit:cover;border-radius:8px;margin-bottom:6px" />` : ""}
-          <div style="font-weight:700;font-size:13px;color:#0B132B">${p.title}</div>
-          <div style="font-size:12px;color:#475569;margin:2px 0">${p.neighborhood}, ${p.city}</div>
-          <div style="font-weight:700;color:#B8962E;font-size:13px">${formatMad(p.price_mad, p.transaction_type)} · ${p.surface_m2} m²</div>
-          <a href="/biens/${p.id}" style="display:inline-block;margin-top:6px;font-size:12px;color:#0B132B;font-weight:600;text-decoration:underline">Voir la fiche →</a>
-        </div>
-      `;
-      marker.bindPopup(popupHtml);
-      marker.addTo(layer);
+      return lat !== undefined && lon !== undefined;
     });
+
+    const boundsPts: L.LatLngExpression[] = validProps.map((p) => [
+      p.location?.lat ?? p.latitude!,
+      p.location?.lon ?? p.longitude!,
+    ]);
 
     if (boundsPts.length > 0 && mode === "browse" && !radiusCenter && (!activePolygon || activePolygon.length === 0)) {
       const bounds = L.latLngBounds(boundsPts);
-      map.fitBounds(bounds, { padding: [32, 32], maxZoom: 13 });
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
     }
-  }, [properties, mode, radiusCenter, activePolygon]);
+
+    const currentZoom = map.getZoom();
+    const shouldCluster = currentZoom < 14 && validProps.length > 2;
+    const cellSizePx = currentZoom <= 8 ? 58 : currentZoom <= 11 ? 50 : 42;
+
+    if (shouldCluster) {
+      const buckets = new Map<string, PropertyItem[]>();
+      validProps.forEach((p) => {
+        const lat = p.location?.lat ?? p.latitude!;
+        const lon = p.location?.lon ?? p.longitude!;
+        const px = map.project([lat, lon], currentZoom);
+        const key = `${Math.floor(px.x / cellSizePx)}:${Math.floor(px.y / cellSizePx)}`;
+        const arr = buckets.get(key) || [];
+        arr.push(p);
+        buckets.set(key, arr);
+      });
+
+      buckets.forEach((group) => {
+        if (group.length === 1) {
+          addSingleMarker(group[0], layer);
+          return;
+        }
+        const avgLat = group.reduce((s, p) => s + (p.location?.lat ?? p.latitude!), 0) / group.length;
+        const avgLon = group.reduce((s, p) => s + (p.location?.lon ?? p.longitude!), 0) / group.length;
+
+        const clusterIcon = L.divIcon({
+          className: "atlas-cluster-wrapper",
+          html: `<div style="width:38px;height:38px;border-radius:9999px;background:linear-gradient(135deg,#0D1B36,#1F355E);border:2.5px solid #DFB84D;color:#FAEAB8;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(8,17,36,0.45);cursor:pointer;">${group.length}</div>`,
+          iconSize: [38, 38],
+          iconAnchor: [19, 19],
+        });
+
+        const clusterMarker = L.marker([avgLat, avgLon], { icon: clusterIcon });
+        clusterMarker.on("click", () => {
+          const groupBounds = L.latLngBounds(
+            group.map((p) => [p.location?.lat ?? p.latitude!, p.location?.lon ?? p.longitude!] as [number, number])
+          );
+          map.fitBounds(groupBounds, { padding: [44, 44], maxZoom: 16 });
+        });
+        clusterMarker.bindTooltip(`${group.length} biens dans cette zone — cliquer pour zoomer`, {
+          direction: "top",
+        });
+        clusterMarker.addTo(layer);
+      });
+    } else {
+      validProps.forEach((p) => addSingleMarker(p, layer));
+    }
+  }, [properties, mode, radiusCenter, activePolygon, zoomLevel]);
 
   // Render polygons / radius overlays
   useEffect(() => {
@@ -142,7 +241,7 @@ export const SearchMap: React.FC<Props> = ({
     if (activePolygon && activePolygon.length >= 3) {
       L.polygon(
         activePolygon.map((p) => [p.lat, p.lon] as [number, number]),
-        { color: "#D4AF37", weight: 2.5, fillColor: "#D4AF37", fillOpacity: 0.18 }
+        { color: "#C99A2E", weight: 2.5, fillColor: "#DFB84D", fillOpacity: 0.2 }
       ).addTo(layer);
     }
 
@@ -150,15 +249,15 @@ export const SearchMap: React.FC<Props> = ({
       draftPoints.forEach((p) => {
         L.circleMarker([p.lat, p.lon], {
           radius: 5,
-          color: "#D4AF37",
-          fillColor: "#0B132B",
+          color: "#DFB84D",
+          fillColor: "#0D1B36",
           fillOpacity: 1,
         }).addTo(layer);
       });
       if (draftPoints.length >= 2) {
         L.polygon(
           draftPoints.map((p) => [p.lat, p.lon] as [number, number]),
-          { color: "#D4AF37", weight: 2, dashArray: "5 5", fillOpacity: 0.15 }
+          { color: "#DFB84D", weight: 2, dashArray: "5 5", fillOpacity: 0.16 }
         ).addTo(layer);
       }
     }
@@ -166,32 +265,52 @@ export const SearchMap: React.FC<Props> = ({
     if (radiusCenter) {
       L.circle([radiusCenter.lat, radiusCenter.lon], {
         radius: localRadiusKm * 1000,
-        color: "#D4AF37",
-        weight: 2,
-        fillColor: "#D4AF37",
-        fillOpacity: 0.15,
+        color: "#C99A2E",
+        weight: 2.5,
+        fillColor: "#DFB84D",
+        fillOpacity: 0.16,
       }).addTo(layer);
       L.circleMarker([radiusCenter.lat, radiusCenter.lon], {
         radius: 6,
-        color: "#0B132B",
-        fillColor: "#D4AF37",
+        color: "#0D1B36",
+        fillColor: "#DFB84D",
         fillOpacity: 1,
       }).addTo(layer);
     }
   }, [neighborhoods, selectedNeighborhood, activePolygon, draftPoints, radiusCenter, localRadiusKm]);
 
   return (
-    <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-navy-800 shadow-sm flex flex-col">
+    <div className="rounded-2xl overflow-hidden border border-ivory-300/90 dark:border-gold-500/25 bg-ivory-50 dark:bg-navy-800 shadow-[0_14px_34px_-14px_rgba(13,27,54,0.18)] flex flex-col">
       <div className="p-3 bg-navy-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setMode("browse")}
-            className={`px-2.5 py-1.5 rounded-lg font-medium transition ${
-              mode === "browse" ? "bg-gold-500 text-navy-950" : "bg-white/10 hover:bg-white/20"
+            aria-label="Mode navigation carte"
+            className={`px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer ${
+              mode === "browse" ? "bg-gold-400 text-navy-950 font-semibold" : "bg-white/10 hover:bg-white/20"
             }`}
           >
             Navigation
+          </button>
+          <button
+            type="button"
+            onClick={handleAroundHere}
+            disabled={locating}
+            aria-label="Rechercher autour de ma position"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium bg-emerald-600/90 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-60"
+          >
+            <LocateFixed className="w-3.5 h-3.5" /> {locating ? "Localisation..." : "Autour d'ici"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("radius")}
+            aria-label="Mode recherche par rayon sur carte"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer ${
+              mode === "radius" ? "bg-gold-400 text-navy-950 font-semibold" : "bg-white/10 hover:bg-white/20"
+            }`}
+          >
+            <CircleDot className="w-3.5 h-3.5" /> Rayon
           </button>
           <button
             type="button"
@@ -199,24 +318,26 @@ export const SearchMap: React.FC<Props> = ({
               setMode("polygon");
               setDraftPoints([]);
             }}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium transition ${
-              mode === "polygon" ? "bg-gold-500 text-navy-950" : "bg-white/10 hover:bg-white/20"
+            aria-label="Dessiner un polygone de recherche sur la carte"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer ${
+              mode === "polygon" ? "bg-gold-400 text-navy-950 font-semibold" : "bg-white/10 hover:bg-white/20"
             }`}
           >
-            <Pentagon className="w-3.5 h-3.5" /> Dessiner polygone
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("radius")}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium transition ${
-              mode === "radius" ? "bg-gold-500 text-navy-950" : "bg-white/10 hover:bg-white/20"
-            }`}
-          >
-            <CircleDot className="w-3.5 h-3.5" /> Recherche par rayon
+            <Pentagon className="w-3.5 h-3.5" /> Polygone
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {mode === "polygon" && draftPoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setDraftPoints((prev) => prev.slice(0, -1))}
+              aria-label="Annuler le dernier sommet du polygone"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" /> Annuler point
+            </button>
+          )}
           {mode === "polygon" && draftPoints.length >= 3 && (
             <button
               type="button"
@@ -225,25 +346,26 @@ export const SearchMap: React.FC<Props> = ({
                 setDraftPoints([]);
                 setMode("browse");
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" /> Valider ({draftPoints.length} pts)
             </button>
           )}
-          {mode === "radius" && (
-            <label className="flex items-center gap-2">
-              <span>Rayon : {localRadiusKm} km</span>
+          {(mode === "radius" || radiusCenter !== null) && (
+            <label className="flex items-center gap-2 bg-white/10 px-2.5 py-1 rounded-lg">
+              <span className="font-mono">Rayon : {localRadiusKm} km</span>
               <input
                 type="range"
                 min={1}
                 max={25}
                 value={localRadiusKm}
+                aria-label="Curseur du rayon de recherche en kilomètres"
                 onChange={(e) => {
                   const val = Number(e.target.value);
                   setLocalRadiusKm(val);
                   if (radiusCenter) onApplyRadius(radiusCenter.lat, radiusCenter.lon, val);
                 }}
-                className="w-24 accent-gold-500"
+                className="w-24 accent-gold-400 cursor-pointer"
               />
             </label>
           )}
@@ -252,10 +374,11 @@ export const SearchMap: React.FC<Props> = ({
               type="button"
               onClick={() => {
                 setDraftPoints([]);
+                setGeoNotice(null);
                 onClearGeo();
                 setMode("browse");
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/80 hover:bg-rose-500 text-white"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/85 hover:bg-rose-500 text-white cursor-pointer"
             >
               <Eraser className="w-3.5 h-3.5" /> Effacer zone
             </button>
@@ -263,15 +386,42 @@ export const SearchMap: React.FC<Props> = ({
         </div>
       </div>
 
-      {mode !== "browse" && (
-        <div className="px-3 py-1.5 bg-gold-500/15 text-amber-900 dark:text-gold-300 text-xs border-b border-gold-500/30">
-          {mode === "polygon"
-            ? `Cliquez sur la carte pour placer au moins 3 sommets (${draftPoints.length} placés), puis cliquez sur « Valider ».`
-            : "Cliquez sur un point de la carte pour lancer une recherche par rayon autour de ce point."}
+      {(mode !== "browse" || geoNotice) && (
+        <div className="px-3 py-1.5 bg-gold-400/15 text-navy-900 dark:text-gold-200 text-xs border-b border-gold-500/30">
+          {geoNotice
+            ? geoNotice
+            : mode === "polygon"
+              ? `Cliquez sur la carte pour placer au moins 3 sommets (${draftPoints.length} placés), puis cliquez sur « Valider ».`
+              : "Cliquez sur la carte pour placer le centre de recherche puis ajustez le curseur de rayon (1 à 25 km)."}
         </div>
       )}
 
-      <div ref={mapElRef} className="w-full h-[460px] lg:h-[600px]" />
+      <div ref={mapElRef} className={`w-full ${heightClass}`} aria-label="Carte interactive des biens immobiliers" />
     </div>
   );
 };
+
+function addSingleMarker(p: PropertyItem, layer: L.LayerGroup): void {
+  const lat = p.location?.lat ?? p.latitude!;
+  const lon = p.location?.lon ?? p.longitude!;
+  const marker = L.circleMarker([lat, lon], {
+    radius: 7,
+    color: "#0D1B36",
+    weight: 2,
+    fillColor: p.transaction_type === "vente" ? "#DFB84D" : "#10B981",
+    fillOpacity: 0.94,
+  });
+
+  const img = p.images?.[0] || "";
+  const popupHtml = `
+    <div style="min-width:215px;font-family:sans-serif">
+      ${img ? `<img src="${img}" alt="${p.title}" style="width:100%;height:96px;object-fit:cover;border-radius:8px;margin-bottom:6px" />` : ""}
+      <div style="font-weight:700;font-size:13px;color:#0D1B36">${p.title}</div>
+      <div style="font-size:12px;color:#475569;margin:2px 0">${p.neighborhood}, ${p.city}</div>
+      <div style="font-weight:700;color:#A87E1E;font-size:13px">${formatMad(p.price_mad, p.transaction_type)} · ${p.surface_m2} m²</div>
+      <a href="/biens/${p.id}" style="display:inline-block;margin-top:6px;font-size:12px;color:#0D1B36;font-weight:600;text-decoration:underline">Voir la fiche →</a>
+    </div>
+  `;
+  marker.bindPopup(popupHtml);
+  marker.addTo(layer);
+}
