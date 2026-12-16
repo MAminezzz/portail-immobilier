@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import get_agent_for_user, get_current_user, require_roles
+from app.auth import get_agent_for_user, get_current_user
 from app.db import get_db
-from app.models import Agent, Property, User, Visit
+from app.models import Agency, Agent, Property, User, Visit
 from app.schemas import VisitCreate, VisitStatusUpdate
+from app.services.mailer import send_visit_status_email
 
 router = APIRouter(prefix="/api/visits", tags=["Visites"])
 
@@ -37,8 +38,16 @@ def list_visits(
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     items = []
+    confirmed_count = 0
+    pending_count = 0
     for v, p, client, agent in rows:
         agent_user = db.get(User, agent.user_id)
+        agency = db.get(Agency, agent.agency_id)
+        if v.status == "confirmee":
+            confirmed_count += 1
+        elif v.status == "planifiee":
+            pending_count += 1
+        imgs = p.images or []
         items.append(
             {
                 "id": str(v.id),
@@ -46,8 +55,15 @@ def list_visits(
                 "property_title": p.title,
                 "property_city": p.city,
                 "property_neighborhood": p.neighborhood,
+                "property_address": p.address,
+                "property_price_mad": float(p.price_mad),
+                "property_transaction_type": p.transaction_type,
+                "property_image": imgs[0] if imgs else "/images/hero-villa-anfa.jpg",
                 "agent_id": str(v.agent_id),
-                "agent_name": agent_user.full_name if agent_user else "Agent",
+                "agent_name": agent_user.full_name if agent_user else "Conseiller AtlasImmo",
+                "agent_phone": (agent_user.phone if agent_user and agent_user.phone else None) or (agency.phone if agency else None),
+                "agent_email": agent_user.email if agent_user else None,
+                "agency_name": agency.name if agency else "AtlasImmo",
                 "client_id": str(v.client_id),
                 "client_name": client.full_name,
                 "client_email": client.email,
@@ -60,12 +76,60 @@ def list_visits(
         )
     return {
         "items": items,
+        "summary": {
+            "total": len(items),
+            "confirmed_count": confirmed_count,
+            "pending_count": pending_count,
+        },
         "observability": {
             "engine": "PostgreSQL (ACID + GiST Exclusion)",
             "duration_ms": duration_ms,
-            "query": "SELECT v.*, p.*, u.* FROM visits v JOIN properties p ... ORDER BY scheduled_start ASC",
+            "query": "SELECT v.*, p.*, u.*, a.* FROM visits v JOIN properties p ... ORDER BY scheduled_start ASC",
         },
     }
+
+
+@router.get("/property/{property_id}")
+def get_property_visits_availability(
+    property_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Return non-sensitive occupied time slots on a property plus the authenticated user's own visits."""
+    rows = (
+        db.query(Visit, Agent)
+        .join(Agent, Visit.agent_id == Agent.id)
+        .filter(Visit.property_id == property_id, Visit.status.in_(("planifiee", "confirmee")))
+        .order_by(Visit.scheduled_start.asc())
+        .all()
+    )
+
+    booked_slots = []
+    my_visits = []
+    for v, agent in rows:
+        booked_slots.append(
+            {
+                "scheduled_start": v.scheduled_start.isoformat(),
+                "scheduled_end": v.scheduled_end.isoformat(),
+                "status": v.status,
+                "is_mine": v.client_id == user.id,
+            }
+        )
+        if v.client_id == user.id:
+            agent_user = db.get(User, agent.user_id)
+            my_visits.append(
+                {
+                    "id": str(v.id),
+                    "scheduled_start": v.scheduled_start.isoformat(),
+                    "scheduled_end": v.scheduled_end.isoformat(),
+                    "status": v.status,
+                    "notes": v.notes,
+                    "agent_name": agent_user.full_name if agent_user else "Conseiller AtlasImmo",
+                    "agent_phone": agent_user.phone if agent_user else None,
+                }
+            )
+
+    return {"booked_slots": booked_slots, "my_visits": my_visits}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -102,12 +166,12 @@ def book_visit(
         if "ex_visits_no_property_overlap" in err_str:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Créneau indisponible : une visite existe déjà sur ce créneau pour ce bien (contrainte PostgreSQL GiST).",
+                detail="Créneau indisponible : une visite existe déjà sur ce créneau pour ce bien.",
             )
         if "ex_visits_no_agent_overlap" in err_str:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Créneau indisponible : l'agent responsable a déjà une visite sur ce créneau (contrainte PostgreSQL GiST).",
+                detail="Créneau indisponible : l'agent responsable a déjà une visite sur ce créneau.",
             )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Conflit de réservation : {err_str}")
 
@@ -151,6 +215,29 @@ def update_visit_status(
 
     visit.status = payload.status
     db.commit()
+
+    # Notify client by email (captured by Mailpit) when advisor updates visit status
+    if payload.status in ("confirmee", "annulee", "terminee"):
+        try:
+            client = db.get(User, visit.client_id)
+            prop = db.get(Property, visit.property_id)
+            agent = db.get(Agent, visit.agent_id)
+            agent_user = db.get(User, agent.user_id) if agent else None
+            if client and prop:
+                slot_txt = visit.scheduled_start.strftime("%d/%m/%Y à %H:%M UTC")
+                send_visit_status_email(
+                    to_email=client.email,
+                    client_name=client.full_name,
+                    property_title=prop.title,
+                    property_address=prop.address,
+                    agent_name=agent_user.full_name if agent_user else "Conseiller AtlasImmo",
+                    scheduled_start_str=slot_txt,
+                    new_status=payload.status,
+                    property_id=str(prop.id),
+                )
+        except Exception:
+            pass
+
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
     return {
         "id": str(visit.id),

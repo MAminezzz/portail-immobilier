@@ -5,6 +5,44 @@ import { apiFetch, formatMad } from "../api";
 import { PropertyCard } from "../components/PropertyCard";
 import { PropertyItem } from "../types";
 
+function formatSearchCriteriaPills(c: Record<string, unknown>): string[] {
+  const pills: string[] = [];
+  if (typeof c.city === "string" && c.city) pills.push(c.city);
+  if (typeof c.neighborhood === "string" && c.neighborhood) pills.push(c.neighborhood);
+  if (typeof c.transaction_type === "string" && c.transaction_type) {
+    pills.push(c.transaction_type === "vente" ? "Achat (Vente)" : "Location");
+  }
+  if (typeof c.property_type === "string" && c.property_type) {
+    pills.push(c.property_type.charAt(0).toUpperCase() + c.property_type.slice(1));
+  }
+  if (typeof c.min_price === "number" && c.min_price > 0) {
+    pills.push(`≥ ${c.min_price.toLocaleString("fr-MA")} MAD`);
+  }
+  if (typeof c.max_price === "number" && c.max_price > 0) {
+    pills.push(`≤ ${c.max_price.toLocaleString("fr-MA")} MAD`);
+  }
+  if (typeof c.min_surface === "number" && c.min_surface > 0) pills.push(`≥ ${c.min_surface} m²`);
+  if (typeof c.min_rooms === "number" && c.min_rooms > 0) pills.push(`${c.min_rooms}+ pièces`);
+  if (c.has_pool) pills.push("Piscine");
+  if (c.has_garden) pills.push("Jardin");
+  if (c.has_parking) pills.push("Parking");
+  if (typeof c.radius_km === "number" && c.radius_km > 0) pills.push(`Rayon ${c.radius_km} km`);
+  if (Array.isArray(c.polygon) && c.polygon.length >= 3) pills.push("Zone personnalisée");
+  if (typeof c.q === "string" && c.q) pills.push(`« ${c.q} »`);
+  return pills.length > 0 ? pills : ["Tous critères"];
+}
+
+function buildSearchUrl(c: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  if (typeof c.city === "string" && c.city) params.set("city", c.city);
+  if (typeof c.transaction_type === "string" && c.transaction_type) params.set("transaction_type", c.transaction_type);
+  if (typeof c.property_type === "string" && c.property_type) params.set("property_type", c.property_type);
+  if (typeof c.max_price === "number") params.set("max_price", String(c.max_price));
+  if (typeof c.q === "string" && c.q) params.set("q", c.q);
+  const qs = params.toString();
+  return qs ? `/recherche?${qs}` : "/recherche";
+}
+
 export const FavoritesAlertsPage: React.FC = () => {
   const [favorites, setFavorites] = useState<Array<{ property: PropertyItem }>>([]);
   const [searches, setSearches] = useState<
@@ -175,22 +213,37 @@ export const FavoritesAlertsPage: React.FC = () => {
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-                <pre className="text-[11px] font-mono bg-white dark:bg-navy-900 border border-ivory-200 dark:border-transparent p-2.5 rounded-xl overflow-x-auto">
-                  {JSON.stringify(s.criteria)}
-                </pre>
-                <div className="flex items-center justify-between text-xs pt-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleSearch(s.id)}
-                    className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer ${
-                      s.is_active ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-slate-200 text-slate-600"
-                    }`}
+                <div className="flex flex-wrap gap-1.5 min-h-[44px] content-start">
+                  {formatSearchCriteriaPills(s.criteria).map((pill) => (
+                    <span
+                      key={pill}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-navy-900 border border-ivory-300 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                    >
+                      {pill}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-ivory-200 dark:border-slate-700/70">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleSearch(s.id)}
+                      className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer ${
+                        s.is_active ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {s.is_active ? "Active" : "En pause"}
+                    </button>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {s.email_alerts ? "E-mail + In-app" : "In-app"}
+                    </span>
+                  </div>
+                  <Link
+                    to={buildSearchUrl(s.criteria)}
+                    className="font-semibold text-gold-600 dark:text-gold-400 hover:underline"
                   >
-                    {s.is_active ? "Active" : "En pause"}
-                  </button>
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {s.email_alerts ? "E-mail + In-app" : "In-app seul"}
-                  </span>
+                    Voir →
+                  </Link>
                 </div>
               </div>
             ))}

@@ -11,17 +11,27 @@ interface Props {
   onToggleFavorite?: (id: string) => void;
 }
 
-const FALLBACK_GALLERY = [
-  "/images/hero-villa-tanger.jpg",
-  "/images/hero-salon-rabat.jpg",
-  "/images/col-duplex-design.jpg",
-];
+const LOCAL_GALLERY_BY_TYPE: Record<string, string[]> = {
+  appartement: ["/images/hero-salon-rabat.jpg", "/images/col-appart-meuble.jpg", "/images/gal-salon-luxe.jpg", "/images/gal-cuisine-design.jpg"],
+  villa: ["/images/hero-villa-anfa.jpg", "/images/hero-villa-tanger.jpg", "/images/col-villa-piscine.jpg", "/images/gal-villa-facade.jpg"],
+  riad: ["/images/hero-riad-marrakech.jpg", "/images/col-riad-patio.jpg", "/images/gal-chambre-riad.jpg", "/images/gal-terrasse-piscine.jpg"],
+  duplex: ["/images/col-duplex-design.jpg", "/images/gal-loft-lumineux.jpg", "/images/gal-suite-parentale.jpg", "/images/gal-salon-luxe.jpg"],
+  studio: ["/images/gal-studio-cosy.jpg", "/images/col-appart-meuble.jpg", "/images/gal-cuisine-design.jpg"],
+  bureau: ["/images/gal-loft-lumineux.jpg", "/images/gal-salon-luxe.jpg", "/images/hero-salon-rabat.jpg"],
+  terrain: ["/images/gal-terrasse-piscine.jpg", "/images/gal-villa-facade.jpg", "/images/col-villa-piscine.jpg"],
+};
 
 export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFavorite }) => {
-  const images =
-    property.images && property.images.length > 0 ? property.images : FALLBACK_GALLERY;
+  const localPool = LOCAL_GALLERY_BY_TYPE[property.property_type] || LOCAL_GALLERY_BY_TYPE.appartement;
+  const rawImages = property.images && property.images.length > 0 ? property.images : localPool;
+  const idSeed = property.id
+    .split("")
+    .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 997, 7);
+  const rotatedLocal = localPool[idSeed % localPool.length];
+  const images = Array.from(new Set([...rawImages, rotatedLocal, ...localPool])).slice(0, 4);
 
   const [imgIndex, setImgIndex] = useState(0);
+  const [imgFallback, setImgFallback] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
@@ -69,8 +79,9 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
         <div className="relative h-56 overflow-hidden">
           <Link to={`/biens/${property.id}`} className="block w-full h-full">
             <img
-              src={images[imgIndex]}
+              src={imgFallback ? rotatedLocal : images[imgIndex]}
               alt={`${property.title} — photo ${imgIndex + 1}`}
+              onError={() => setImgFallback(true)}
               className="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-700 ease-out"
               loading="lazy"
             />

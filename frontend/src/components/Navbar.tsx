@@ -30,19 +30,28 @@ export const Navbar: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [visitBadgeCount, setVisitBadgeCount] = useState(0);
 
   useEffect(() => {
     if (!user) {
       setUnreadAlerts(0);
+      setVisitBadgeCount(0);
       return;
     }
-    const fetchUnread = () => {
+    const fetchCounts = () => {
       apiFetch<{ unread_count: number }>("/api/alerts")
         .then((res) => setUnreadAlerts(res.unread_count || 0))
         .catch(() => {});
+      apiFetch<{ summary?: { confirmed_count: number; pending_count: number } }>("/api/visits")
+        .then((res) => {
+          const sum = res.summary;
+          if (!sum) return;
+          setVisitBadgeCount(user.role === "client" ? sum.confirmed_count : sum.pending_count);
+        })
+        .catch(() => {});
     };
-    fetchUnread();
-    const timer = setInterval(fetchUnread, 15000);
+    fetchCounts();
+    const timer = setInterval(fetchCounts, 15000);
     return () => clearInterval(timer);
   }, [user, location.pathname]);
 
@@ -146,6 +155,16 @@ export const Navbar: React.FC = () => {
                         }`}
                       >
                         {unreadAlerts}
+                      </span>
+                    )}
+                    {item.to === "/visites" && visitBadgeCount > 0 && (
+                      <span
+                        aria-label={`${visitBadgeCount} visites`}
+                        className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                          isActive ? "bg-navy-950 text-gold-300" : "bg-emerald-500 text-white shadow"
+                        }`}
+                      >
+                        {visitBadgeCount}
                       </span>
                     )}
                   </span>

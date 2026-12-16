@@ -81,38 +81,72 @@ NEIGHBORHOOD_SPECS = [
 
 PROPERTY_IMAGES = {
     "appartement": [
+        "/images/hero-salon-rabat.jpg",
+        "/images/col-appart-meuble.jpg",
+        "/images/gal-salon-luxe.jpg",
+        "/images/gal-cuisine-design.jpg",
+        "/images/gal-loft-lumineux.jpg",
+        "/images/gal-suite-parentale.jpg",
         "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=1200&q=80",
     ],
     "villa": [
+        "/images/hero-villa-anfa.jpg",
+        "/images/hero-villa-tanger.jpg",
+        "/images/col-villa-piscine.jpg",
+        "/images/gal-villa-facade.jpg",
+        "/images/gal-terrasse-piscine.jpg",
         "https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
     ],
     "riad": [
+        "/images/hero-riad-marrakech.jpg",
+        "/images/col-riad-patio.jpg",
+        "/images/gal-chambre-riad.jpg",
+        "/images/gal-terrasse-piscine.jpg",
         "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1540518614846-7eded433c457?auto=format&fit=crop&w=1200&q=80",
     ],
     "duplex": [
+        "/images/col-duplex-design.jpg",
+        "/images/gal-loft-lumineux.jpg",
+        "/images/gal-salon-luxe.jpg",
+        "/images/gal-suite-parentale.jpg",
+        "/images/gal-cuisine-design.jpg",
         "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=1200&q=80",
     ],
     "studio": [
+        "/images/gal-studio-cosy.jpg",
+        "/images/col-appart-meuble.jpg",
+        "/images/gal-cuisine-design.jpg",
         "https://images.unsplash.com/photo-1554995207-c18c203602cb?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1536376072261-38c75010e6c9?auto=format&fit=crop&w=1200&q=80",
     ],
     "bureau": [
+        "/images/gal-loft-lumineux.jpg",
+        "/images/gal-salon-luxe.jpg",
         "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=1200&q=80",
     ],
     "terrain": [
+        "/images/gal-terrasse-piscine.jpg",
+        "/images/gal-villa-facade.jpg",
         "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80",
         "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80",
     ],
 }
+
+
+def pick_property_images(prop_type: str, seed_idx: int) -> list[str]:
+    pool = PROPERTY_IMAGES.get(prop_type) or PROPERTY_IMAGES["appartement"]
+    n = len(pool)
+    start = seed_idx % n
+    return [pool[(start + i) % n] for i in range(min(3, n))]
 
 STREET_PREFIXES = [
     "Boulevard Mohammed V",
@@ -504,7 +538,7 @@ def seed_all(target_count: int = TARGET_PROPERTIES, force: bool = False) -> None
         ag = rng.choice(city_agents)
         agency_id = ag.agency_id
         owner = rng.choice(owners)
-        imgs = PROPERTY_IMAGES[p_type]
+        imgs = pick_property_images(p_type, idx)
 
         pg_rows.append(
             {

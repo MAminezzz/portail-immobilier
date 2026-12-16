@@ -140,6 +140,24 @@ def test_visit_no_double_booking_and_percolator_alert():
     )
     assert v2.status_code == 409
 
+    # Confirm visit (as admin/agent) -> client immediately sees confirmed status on property endpoint
+    admin_token = _login("admin@atlasimmo.ma", "AtlasAdmin2026!")
+    conf = httpx.patch(
+        f"{API_URL}/api/visits/{visit_id}/status",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"status": "confirmee"},
+        timeout=30,
+    )
+    assert conf.status_code == 200
+    assert conf.json()["status"] == "confirmee"
+
+    prop_visits = httpx.get(
+        f"{API_URL}/api/visits/property/{prop_id}",
+        headers={"Authorization": f"Bearer {client_token}"},
+        timeout=30,
+    ).json()
+    assert any(mv["id"] == visit_id and mv["status"] == "confirmee" for mv in prop_visits["my_visits"])
+
     # Cleanup visit
     httpx.patch(
         f"{API_URL}/api/visits/{visit_id}/status",

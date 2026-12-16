@@ -45,6 +45,20 @@ export const PropertyDetailPage: React.FC = () => {
   const [visitHour, setVisitHour] = useState("10:00");
   const [visitNotes, setVisitNotes] = useState("");
   const [visitFeedback, setVisitFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [bookedSlots, setBookedSlots] = useState<
+    Array<{ scheduled_start: string; scheduled_end: string; status: string; is_mine: boolean }>
+  >([]);
+  const [myPropertyVisits, setMyPropertyVisits] = useState<
+    Array<{
+      id: string;
+      scheduled_start: string;
+      scheduled_end: string;
+      status: string;
+      notes: string | null;
+      agent_name: string;
+      agent_phone: string | null;
+    }>
+  >([]);
 
   useEffect(() => {
     if (!id) return;
@@ -77,11 +91,25 @@ export const PropertyDetailPage: React.FC = () => {
       .finally(() => setLoading(false));
   }, [id]);
 
+  const loadPropertyVisits = () => {
+    if (!user || !id) return;
+    apiFetch<{
+      booked_slots: typeof bookedSlots;
+      my_visits: typeof myPropertyVisits;
+    }>(`/api/visits/property/${id}`)
+      .then((res) => {
+        setBookedSlots(res.booked_slots || []);
+        setMyPropertyVisits(res.my_visits || []);
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (!user || !id) return;
     apiFetch<{ property_ids: string[] }>("/api/favorites")
       .then((res) => setIsFavorite(res.property_ids.includes(id)))
       .catch(() => {});
+    loadPropertyVisits();
   }, [user, id]);
 
   useEffect(() => {
@@ -145,8 +173,9 @@ export const PropertyDetailPage: React.FC = () => {
       });
       setVisitFeedback({
         type: "ok",
-        text: `Visite enregistrée avec succès (Réf. ${res.id.slice(0, 8)}).`,
+        text: `Demande envoyée avec succès (Réf. ${res.id.slice(0, 8)}). Votre conseiller la confirmera prochainement.`,
       });
+      loadPropertyVisits();
     } catch (err) {
       setVisitFeedback({
         type: "err",
@@ -405,6 +434,82 @@ export const PropertyDetailPage: React.FC = () => {
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Disponibilité vérifiée en temps réel avec confirmation directe de votre conseiller immobilier.
             </p>
+
+            {/* Show client's active or confirmed visits on this property */}
+            {user && myPropertyVisits.length > 0 && (
+              <div className="space-y-2">
+                {myPropertyVisits.map((mv) => {
+                  const isConfirmed = mv.status === "confirmee";
+                  return (
+                    <div
+                      key={mv.id}
+                      className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                        isConfirmed
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-900 dark:text-emerald-200"
+                          : "bg-amber-500/15 border-amber-500/40 text-amber-900 dark:text-amber-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          {isConfirmed ? "Visite confirmée par votre conseiller" : "Demande en attente de confirmation"}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px]">
+                        {new Date(mv.scheduled_start).toLocaleDateString("fr-FR", {
+                          weekday: "long",
+                          day: "numeric",
+                          month: "long",
+                        })}{" "}
+                        ·{" "}
+                        {new Date(mv.scheduled_start).toLocaleTimeString("fr-FR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        –{" "}
+                        {new Date(mv.scheduled_end).toLocaleTimeString("fr-FR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </div>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <span className="opacity-85">Conseiller : {mv.agent_name}</span>
+                        <Link to="/visites" className="font-bold underline hover:opacity-80">
+                          Voir mon agenda →
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Show other confirmed/reserved slots on this property so users see accepted visits clearly */}
+            {user && bookedSlots.filter((s) => !s.is_mine).length > 0 && (
+              <div className="p-3 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                <div className="font-semibold text-navy-900 dark:text-gold-300">
+                  Créneaux déjà réservés sur ce bien :
+                </div>
+                {bookedSlots
+                  .filter((s) => !s.is_mine)
+                  .slice(0, 4)
+                  .map((s, idx) => (
+                    <div key={idx} className="flex items-center justify-between font-mono">
+                      <span>
+                        {new Date(s.scheduled_start).toLocaleDateString("fr-FR")} ·{" "}
+                        {new Date(s.scheduled_start).toLocaleTimeString("fr-FR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-navy-800 text-[10px]">
+                        {s.status === "confirmee" ? "Confirmé" : "Réservé"}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+
             {user ? (
               <form onSubmit={handleBookVisit} className="space-y-3 text-sm">
                 <div>
@@ -430,11 +535,29 @@ export const PropertyDetailPage: React.FC = () => {
                     onChange={(e) => setVisitHour(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-slate-700"
                   >
-                    {["09:00", "10:00", "11:00", "14:00", "15:00", "16:00", "17:00"].map((h) => (
-                      <option key={h} value={h}>
-                        {h} – {Number(h.slice(0, 2)) + 1}:00
-                      </option>
-                    ))}
+                    {["09:00", "10:00", "11:00", "14:00", "15:00", "16:00", "17:00"].map((h) => {
+                      const slotStart = new Date(`${visitDate}T${h}:00`);
+                      const slotEnd = new Date(slotStart.getTime() + 60 * 60 * 1000);
+                      const matchedSlot = bookedSlots.find((s) => {
+                        const sStart = new Date(s.scheduled_start);
+                        const sEnd = new Date(s.scheduled_end);
+                        return sStart < slotEnd && sEnd > slotStart;
+                      });
+                      const labelSuffix = matchedSlot
+                        ? matchedSlot.is_mine
+                          ? matchedSlot.status === "confirmee"
+                            ? " · Votre visite confirmée"
+                            : " · Votre demande en attente"
+                          : matchedSlot.status === "confirmee"
+                            ? " · Indisponible (Confirmé)"
+                            : " · Indisponible (Réservé)"
+                        : "";
+                      return (
+                        <option key={h} value={h} disabled={Boolean(matchedSlot)}>
+                          {h} – {Number(h.slice(0, 2)) + 1}:00{labelSuffix}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div>
