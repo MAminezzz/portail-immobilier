@@ -1,5 +1,9 @@
 # AtlasImmo — Portail Immobilier Maroc (PostgreSQL + PostGIS & Elasticsearch)
 
+[![Ouvrir dans GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/MAminezzz/portail-immobilier)
+
+> **Tester l'application directement depuis GitHub (sans rien installer)** : cliquez sur le badge ci-dessus (**[Ouvrir dans GitHub Codespaces](https://codespaces.new/MAminezzz/portail-immobilier)**) ou dans le dépôt sur **Code → Codespaces → Create codespace on main**. Docker démarre automatiquement les 7 services, génère les 30 000 biens et ouvre l'onglet du portail (port `5173`).
+
 Projet universitaire — **Sujet 18 : Annonces immobilières**  
 Binôme : **MAminezzz** & **MouadWork**
 
