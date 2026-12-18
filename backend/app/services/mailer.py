@@ -77,6 +77,68 @@ L'équipe AtlasImmo
     return _deliver_email(msg)
 
 
+def send_welcome_email(to_email: str, full_name: str) -> bool:
+    msg = EmailMessage()
+    msg["Subject"] = f"[AtlasImmo] Bienvenue sur AtlasImmo, {full_name} !"
+    msg["From"] = settings.mail_from
+    msg["To"] = to_email
+    msg.set_content(
+        f"""Bonjour {full_name},
+
+Bienvenue sur AtlasImmo, votre portail immobilier de référence au Maroc !
+
+Votre compte est désormais actif avec votre adresse {to_email}. Vous pouvez dès maintenant :
+- Explorer plus de 30 000 biens géolocalisés sur la carte interactive (recherche par rayon ou polygone),
+- Sauvegarder vos favoris et activer des alertes temps réel par e-mail,
+- Réserver des visites privées avec nos conseillers immobiliers certifiés.
+
+Accédez à la recherche : http://localhost:5173/recherche
+
+À très bientôt sur AtlasImmo,
+L'équipe AtlasImmo
+"""
+    )
+    return _deliver_email(msg)
+
+
+def send_visit_requested_email(
+    to_email: str,
+    client_name: str,
+    property_title: str,
+    property_address: str,
+    agent_name: str,
+    agent_phone: str | None,
+    scheduled_start_str: str,
+    property_id: str,
+) -> bool:
+    msg = EmailMessage()
+    msg["Subject"] = f"[AtlasImmo Visite] Réservation enregistrée — {property_title}"
+    msg["From"] = settings.mail_from
+    msg["To"] = to_email
+    phone_line = f"\n- Téléphone conseiller : {agent_phone}" if agent_phone else ""
+    msg.set_content(
+        f"""Bonjour {client_name},
+
+Votre demande de réservation de visite a bien été enregistrée et transmise à votre conseiller :
+
+- Bien concerné : {property_title}
+- Adresse : {property_address}
+- Créneau demandé : {scheduled_start_str}
+- Conseiller dédié : {agent_name}{phone_line}
+- Statut actuel : En attente de confirmation par le conseiller
+
+Vous recevrez un e-mail ainsi qu'une notification dans votre interface client dès que le conseiller acceptera ou annulera ce rendez-vous.
+
+Suivez votre visite : http://localhost:5173/visites
+Fiche du bien : http://localhost:5173/biens/{property_id}
+
+Cordialement,
+L'équipe AtlasImmo
+"""
+    )
+    return _deliver_email(msg)
+
+
 def send_visit_status_email(
     to_email: str,
     client_name: str,

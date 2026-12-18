@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bell, CheckCheck, Heart, Mail, Trash2 } from "lucide-react";
+import { Bell, CalendarCheck2, CheckCheck, Heart, Mail, Sparkles, Trash2, XCircle } from "lucide-react";
 import { apiFetch, formatMad } from "../api";
 import { PropertyCard } from "../components/PropertyCard";
 import { PropertyItem } from "../types";
@@ -64,6 +64,20 @@ export const FavoritesAlertsPage: React.FC = () => {
     }>
   >([]);
 
+  const [notifications, setNotifications] = useState<
+    Array<{
+      id: string;
+      kind: string;
+      title: string;
+      message: string;
+      property_id: string | null;
+      visit_id: string | null;
+      email_sent_at: string | null;
+      is_read: boolean;
+      created_at: string;
+    }>
+  >([]);
+
   const loadAll = () => {
     apiFetch<{ items: Array<{ property: PropertyItem }> }>("/api/favorites")
       .then((r) => setFavorites(r.items))
@@ -71,8 +85,11 @@ export const FavoritesAlertsPage: React.FC = () => {
     apiFetch<{ items: typeof searches }>("/api/saved-searches")
       .then((r) => setSearches(r.items))
       .catch(() => {});
-    apiFetch<{ items: typeof alerts }>("/api/alerts")
-      .then((r) => setAlerts(r.items))
+    apiFetch<{ items: typeof alerts; notifications?: typeof notifications }>("/api/alerts")
+      .then((r) => {
+        setAlerts(r.items || []);
+        setNotifications(r.notifications || []);
+      })
       .catch(() => {});
   };
 
@@ -97,11 +114,19 @@ export const FavoritesAlertsPage: React.FC = () => {
 
   const markRead = async (alertId: string) => {
     await apiFetch(`/api/alerts/${alertId}/read`, { method: "PATCH" });
+    window.dispatchEvent(new Event("atlas-notifications-updated"));
+    loadAll();
+  };
+
+  const markNotificationRead = async (notifId: string) => {
+    await apiFetch(`/api/alerts/notifications/${notifId}/read`, { method: "PATCH" });
+    window.dispatchEvent(new Event("atlas-notifications-updated"));
     loadAll();
   };
 
   const markAllRead = async () => {
     await apiFetch("/api/alerts/read-all", { method: "POST" });
+    window.dispatchEvent(new Event("atlas-notifications-updated"));
     loadAll();
   };
 
@@ -118,7 +143,7 @@ export const FavoritesAlertsPage: React.FC = () => {
               <Bell className="w-6 h-6 text-gold-500" /> Mes Alertes Immobilières
             </h1>
           </div>
-          {alerts.some((a) => !a.is_read) && (
+          {(alerts.some((a) => !a.is_read) || notifications.some((n) => !n.is_read)) && (
             <button
               type="button"
               onClick={markAllRead}
@@ -128,6 +153,95 @@ export const FavoritesAlertsPage: React.FC = () => {
             </button>
           )}
         </div>
+
+        {notifications.length > 0 && (
+          <div className="space-y-3">
+            <h2 className="font-display text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-gold-500" /> Notifications compte &amp; suivi des visites ({notifications.length})
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {notifications.map((n) => {
+                const isConfirmed = n.kind === "visit_confirmed";
+                const isCancelled = n.kind === "visit_cancelled";
+                const isWelcome = n.kind === "welcome";
+                return (
+                  <div
+                    key={n.id}
+                    className={`p-4 rounded-2xl border transition flex flex-col justify-between gap-2 ${
+                      n.is_read
+                        ? "bg-ivory-50 dark:bg-navy-800 border-ivory-300 dark:border-slate-700"
+                        : isCancelled
+                          ? "bg-rose-500/10 border-rose-500/50 shadow-sm"
+                          : isConfirmed
+                            ? "bg-emerald-500/10 border-emerald-500/50 shadow-sm"
+                            : "bg-gold-500/10 border-gold-500/60 shadow-sm"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-bold ${
+                          isCancelled
+                            ? "text-rose-600 dark:text-rose-400"
+                            : isConfirmed
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-gold-600 dark:text-gold-400"
+                        }`}
+                      >
+                        {isCancelled ? (
+                          <XCircle className="w-3.5 h-3.5" />
+                        ) : isWelcome ? (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        ) : (
+                          <CalendarCheck2 className="w-3.5 h-3.5" />
+                        )}
+                        {isWelcome
+                          ? "Bienvenue"
+                          : isConfirmed
+                            ? "Visite acceptée"
+                            : isCancelled
+                              ? "Visite annulée"
+                              : "Réservation de visite"}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {n.email_sent_at && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                            <Mail className="w-3.5 h-3.5" /> E-mail envoyé
+                          </span>
+                        )}
+                        {!n.is_read && (
+                          <button
+                            type="button"
+                            onClick={() => markNotificationRead(n.id)}
+                            className="px-2 py-0.5 rounded-full bg-gold-500 text-navy-950 font-semibold text-[10px] cursor-pointer"
+                          >
+                            Marquer lu
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="font-display font-bold text-sm text-navy-900 dark:text-white">{n.title}</div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{n.message}</p>
+                    <div className="flex items-center gap-3 text-xs pt-1">
+                      {n.visit_id && (
+                        <Link to="/visites" className="font-semibold text-gold-600 dark:text-gold-400 hover:underline">
+                          Voir mes visites →
+                        </Link>
+                      )}
+                      {n.property_id && (
+                        <Link
+                          to={`/biens/${n.property_id}`}
+                          className="font-semibold text-navy-700 dark:text-slate-300 hover:underline"
+                        >
+                          Fiche du bien →
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="p-5 rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 text-white border border-gold-500/35 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs shadow-lg">
           <div className="flex items-start gap-2.5">

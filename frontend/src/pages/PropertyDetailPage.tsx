@@ -173,8 +173,9 @@ export const PropertyDetailPage: React.FC = () => {
       });
       setVisitFeedback({
         type: "ok",
-        text: `Demande envoyée avec succès (Réf. ${res.id.slice(0, 8)}). Votre conseiller la confirmera prochainement.`,
+        text: `Demande enregistrée (Réf. ${res.id.slice(0, 8)}). Une confirmation vous a été envoyée par e-mail et dans vos notifications.`,
       });
+      window.dispatchEvent(new Event("atlas-notifications-updated"));
       loadPropertyVisits();
     } catch (err) {
       setVisitFeedback({

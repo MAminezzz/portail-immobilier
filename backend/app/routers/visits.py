@@ -1,5 +1,6 @@
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -8,9 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_agent_for_user, get_current_user
 from app.db import get_db
-from app.models import Agency, Agent, Property, User, Visit
+from app.models import Agency, Agent, ClientNotification, Property, User, Visit
 from app.schemas import VisitCreate, VisitStatusUpdate
-from app.services.mailer import send_visit_status_email
+from app.services.mailer import send_visit_requested_email, send_visit_status_email
 
 router = APIRouter(prefix="/api/visits", tags=["Visites"])
 
@@ -176,6 +177,48 @@ def book_visit(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Conflit de réservation : {err_str}")
 
     db.refresh(visit)
+
+    # Send booking confirmation email & in-app notification to the client
+    email_sent_at = None
+    slot_txt = visit.scheduled_start.strftime("%d/%m/%Y à %H:%M UTC")
+    agent = db.get(Agent, prop.agent_id)
+    agent_user = db.get(User, agent.user_id) if agent else None
+    agency = db.get(Agency, agent.agency_id) if agent else None
+    agent_name = agent_user.full_name if agent_user else "Conseiller AtlasImmo"
+    agent_phone = (agent_user.phone if agent_user and agent_user.phone else None) or (agency.phone if agency else None)
+
+    try:
+        if send_visit_requested_email(
+            to_email=user.email,
+            client_name=user.full_name,
+            property_title=prop.title,
+            property_address=prop.address,
+            agent_name=agent_name,
+            agent_phone=agent_phone,
+            scheduled_start_str=slot_txt,
+            property_id=str(prop.id),
+        ):
+            email_sent_at = datetime.now(timezone.utc)
+    except Exception:
+        pass
+
+    try:
+        db.add(
+            ClientNotification(
+                user_id=user.id,
+                kind="visit_requested",
+                title=f"Réservation de visite enregistrée — {prop.title}",
+                message=f"Votre demande de visite pour le {slot_txt} ({prop.neighborhood}, {prop.city}) avec {agent_name} a bien été enregistrée. Un e-mail de confirmation a été envoyé à {user.email}.",
+                property_id=prop.id,
+                visit_id=visit.id,
+                email_sent_at=email_sent_at,
+                is_read=False,
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
     return {
         "id": str(visit.id),
@@ -216,27 +259,65 @@ def update_visit_status(
     visit.status = payload.status
     db.commit()
 
-    # Notify client by email (captured by Mailpit) when advisor updates visit status
+    # Notify client by email + in-app notification when advisor accepts, cancels, or completes the visit
     if payload.status in ("confirmee", "annulee", "terminee"):
         try:
             client = db.get(User, visit.client_id)
             prop = db.get(Property, visit.property_id)
             agent = db.get(Agent, visit.agent_id)
             agent_user = db.get(User, agent.user_id) if agent else None
+            agent_name = agent_user.full_name if agent_user else "Conseiller AtlasImmo"
             if client and prop:
                 slot_txt = visit.scheduled_start.strftime("%d/%m/%Y à %H:%M UTC")
-                send_visit_status_email(
-                    to_email=client.email,
-                    client_name=client.full_name,
-                    property_title=prop.title,
-                    property_address=prop.address,
-                    agent_name=agent_user.full_name if agent_user else "Conseiller AtlasImmo",
-                    scheduled_start_str=slot_txt,
-                    new_status=payload.status,
-                    property_id=str(prop.id),
+                email_sent_at = None
+                try:
+                    if send_visit_status_email(
+                        to_email=client.email,
+                        client_name=client.full_name,
+                        property_title=prop.title,
+                        property_address=prop.address,
+                        agent_name=agent_name,
+                        scheduled_start_str=slot_txt,
+                        new_status=payload.status,
+                        property_id=str(prop.id),
+                    ):
+                        email_sent_at = datetime.now(timezone.utc)
+                except Exception:
+                    pass
+
+                notif_meta = {
+                    "confirmee": (
+                        "visit_confirmed",
+                        f"Visite acceptée et confirmée — {prop.title}",
+                        f"Votre conseiller {agent_name} a confirmé votre visite du {slot_txt} ({prop.address}). Un e-mail de confirmation a été envoyé à {client.email}.",
+                    ),
+                    "annulee": (
+                        "visit_cancelled",
+                        f"Visite annulée — {prop.title}",
+                        f"Votre visite prévue le {slot_txt} ({prop.neighborhood}, {prop.city}) a été annulée. Un e-mail d'information a été envoyé à {client.email}.",
+                    ),
+                    "terminee": (
+                        "visit_completed",
+                        f"Visite effectuée — {prop.title}",
+                        f"Merci pour votre visite du {slot_txt} avec {agent_name}.",
+                    ),
+                }
+                kind, title, message = notif_meta[payload.status]
+                db.add(
+                    ClientNotification(
+                        user_id=client.id,
+                        kind=kind,
+                        title=title,
+                        message=message,
+                        property_id=prop.id,
+                        visit_id=visit.id,
+                        email_sent_at=email_sent_at,
+                        is_read=False,
+                    )
                 )
+                db.commit()
         except Exception:
-            pass
+            db.rollback()
 
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
     return {

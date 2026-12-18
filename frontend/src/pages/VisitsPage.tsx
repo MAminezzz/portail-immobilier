@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
+  BellRing,
   Building2,
   CalendarCheck,
+  CheckCheck,
   CheckCircle2,
   Clock,
   Mail,
@@ -70,6 +72,16 @@ const STATUS_META: Record<
 export const VisitsPage: React.FC = () => {
   const { user } = useAuth();
   const [visits, setVisits] = useState<VisitItem[]>([]);
+  const [visitNotifs, setVisitNotifs] = useState<
+    Array<{
+      id: string;
+      kind: string;
+      title: string;
+      message: string;
+      email_sent_at: string | null;
+      is_read: boolean;
+    }>
+  >([]);
   const [filter, setFilter] = useState<"all" | "confirmee" | "planifiee" | "history">("all");
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -77,11 +89,23 @@ export const VisitsPage: React.FC = () => {
     apiFetch<{ items: VisitItem[] }>("/api/visits")
       .then((res) => setVisits(res.items))
       .catch(() => {});
+    apiFetch<{ notifications?: typeof visitNotifs }>("/api/alerts")
+      .then((res) => {
+        const list = (res.notifications || []).filter((n) => n.kind.startsWith("visit_") && !n.is_read);
+        setVisitNotifs(list);
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
     loadVisits();
   }, []);
+
+  const markVisitNotifRead = async (notifId: string) => {
+    await apiFetch(`/api/alerts/notifications/${notifId}/read`, { method: "PATCH" }).catch(() => {});
+    window.dispatchEvent(new Event("atlas-notifications-updated"));
+    loadVisits();
+  };
 
   const changeStatus = async (visitId: string, status: string) => {
     setFeedback(null);
@@ -94,11 +118,12 @@ export const VisitsPage: React.FC = () => {
         type: "ok",
         text:
           status === "confirmee"
-            ? "Visite confirmée. Le client a reçu sa confirmation par e-mail."
+            ? "Visite confirmée. Le client a reçu une notification dans son espace et un e-mail de confirmation."
             : status === "annulee"
-              ? "Visite annulée."
+              ? "Visite annulée. Le client a été notifié dans son interface et par e-mail."
               : "Visite marquée comme effectuée.",
       });
+      window.dispatchEvent(new Event("atlas-notifications-updated"));
       loadVisits();
     } catch (err) {
       setFeedback({
@@ -185,6 +210,38 @@ export const VisitsPage: React.FC = () => {
           }`}
         >
           {feedback.text}
+        </div>
+      )}
+
+      {visitNotifs.length > 0 && (
+        <div className="space-y-2.5">
+          {visitNotifs.map((n) => (
+            <div
+              key={n.id}
+              className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                n.kind === "visit_cancelled"
+                  ? "bg-rose-500/10 border-rose-500/45 text-rose-900 dark:text-rose-200"
+                  : n.kind === "visit_confirmed"
+                    ? "bg-emerald-500/10 border-emerald-500/45 text-emerald-900 dark:text-emerald-200"
+                    : "bg-gold-500/10 border-gold-500/45 text-navy-900 dark:text-gold-200"
+              }`}
+            >
+              <div className="flex items-start gap-2.5 text-xs">
+                <BellRing className="w-4 h-4 mt-0.5 shrink-0" />
+                <div>
+                  <div className="font-bold">{n.title}</div>
+                  <div className="opacity-90 mt-0.5">{n.message}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => markVisitNotifRead(n.id)}
+                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/80 dark:bg-navy-900/70 border border-black/10 dark:border-white/15 text-[11px] font-bold cursor-pointer hover:opacity-90"
+              >
+                <CheckCheck className="w-3.5 h-3.5" /> Marquer lu
+              </button>
+            </div>
+          ))}
         </div>
       )}
 

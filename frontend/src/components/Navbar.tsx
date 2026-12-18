@@ -53,7 +53,11 @@ export const Navbar: React.FC = () => {
     };
     fetchCounts();
     const timer = setInterval(fetchCounts, 15000);
-    return () => clearInterval(timer);
+    window.addEventListener("atlas-notifications-updated", fetchCounts);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("atlas-notifications-updated", fetchCounts);
+    };
   }, [user, location.pathname]);
 
   const { scrollYProgress } = useScroll();

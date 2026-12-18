@@ -54,6 +54,8 @@ export const SearchMap: React.FC<Props> = ({
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const geoLayerRef = useRef<L.LayerGroup | null>(null);
+  const lastFitKeyRef = useRef<string>("");
+  const lastNbFitRef = useRef<string>("");
 
   const [mode, setMode] = useState<"browse" | "polygon" | "radius">("browse");
   const [draftPoints, setDraftPoints] = useState<GeoPoint[]>([]);
@@ -75,6 +77,10 @@ export const SearchMap: React.FC<Props> = ({
     const map = L.map(mapElRef.current, {
       center: [32.9, -7.1],
       zoom: 6,
+      scrollWheelZoom: true,
+      wheelDebounceTime: 50,
+      zoomSnap: 0.5,
+      zoomDelta: 1,
     });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap",
@@ -167,7 +173,15 @@ export const SearchMap: React.FC<Props> = ({
 
     if (usingServerClusters && mapClusters) {
       const boundsPts: L.LatLngExpression[] = mapClusters.map((c) => [c.lat, c.lon]);
-      if (boundsPts.length > 0 && mode === "browse" && !radiusCenter && (!activePolygon || activePolygon.length === 0)) {
+      const clusterFitKey = `clusters:${selectedCity || ""}:${selectedNeighborhood || ""}:${mapClusters.length}:${totalResults || 0}`;
+      if (
+        clusterFitKey !== lastFitKeyRef.current &&
+        boundsPts.length > 0 &&
+        mode === "browse" &&
+        !radiusCenter &&
+        (!activePolygon || activePolygon.length === 0)
+      ) {
+        lastFitKeyRef.current = clusterFitKey;
         map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 36], maxZoom: 12 });
       }
 
@@ -206,14 +220,22 @@ export const SearchMap: React.FC<Props> = ({
       p.location?.lon ?? p.longitude!,
     ]);
 
-    if (boundsPts.length > 0 && mode === "browse" && !radiusCenter && (!activePolygon || activePolygon.length === 0)) {
+    const pointsFitKey = `points:${selectedCity || ""}:${selectedNeighborhood || ""}:${validProps.length}:${validProps[0]?.id || ""}`;
+    if (
+      pointsFitKey !== lastFitKeyRef.current &&
+      boundsPts.length > 0 &&
+      mode === "browse" &&
+      !radiusCenter &&
+      (!activePolygon || activePolygon.length === 0)
+    ) {
+      lastFitKeyRef.current = pointsFitKey;
       const bounds = L.latLngBounds(boundsPts);
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
     }
 
     const currentZoom = map.getZoom();
-    const shouldCluster = currentZoom < 14 && validProps.length > 35;
-    const cellSizePx = currentZoom <= 8 ? 58 : currentZoom <= 11 ? 50 : 42;
+    const shouldCluster = currentZoom < 15 && validProps.length > 45;
+    const cellSizePx = currentZoom <= 8 ? 58 : currentZoom <= 12 ? 48 : 38;
 
     if (shouldCluster) {
       const buckets = new Map<string, PropertyItem[]>();
@@ -248,7 +270,12 @@ export const SearchMap: React.FC<Props> = ({
           const groupBounds = L.latLngBounds(
             group.map((p) => [p.location?.lat ?? p.latitude!, p.location?.lon ?? p.longitude!] as [number, number])
           );
-          map.fitBounds(groupBounds, { padding: [44, 44], maxZoom: 16 });
+          const targetZoom = Math.min(18, Math.max(Math.ceil(map.getZoom()) + 1.5, 15));
+          if (groupBounds.getNorthEast().distanceTo(groupBounds.getSouthWest()) < 160) {
+            map.setView([avgLat, avgLon], targetZoom, { animate: true });
+          } else {
+            map.fitBounds(groupBounds, { padding: [44, 44], maxZoom: 17 });
+          }
         });
         clusterMarker.bindTooltip(`${group.length} biens dans cette zone — cliquer pour zoomer`, {
           direction: "top",
@@ -258,7 +285,7 @@ export const SearchMap: React.FC<Props> = ({
     } else {
       validProps.forEach((p) => addSingleMarker(p, layer));
     }
-  }, [allPoints, mapClusters, usingServerClusters, mode, radiusCenter, activePolygon, zoomLevel, onSelectCluster]);
+  }, [allPoints, mapClusters, usingServerClusters, mode, radiusCenter, activePolygon, zoomLevel, selectedCity, selectedNeighborhood, totalResults, onSelectCluster]);
 
   useEffect(() => {
     const layer = geoLayerRef.current;
@@ -266,6 +293,7 @@ export const SearchMap: React.FC<Props> = ({
     if (!layer || !map) return;
     layer.clearLayers();
 
+    const nbKey = selectedNeighborhood || "";
     if (selectedNeighborhood) {
       const nb = neighborhoods.find((n) => n.name === selectedNeighborhood);
       if (nb && nb.polygon.length >= 3) {
@@ -273,8 +301,13 @@ export const SearchMap: React.FC<Props> = ({
           nb.polygon.map((p) => [p.lat, p.lon] as [number, number]),
           { color: "#38BDF8", weight: 2, fillOpacity: 0.12, dashArray: "6 4" }
         ).addTo(layer);
-        map.fitBounds(poly.getBounds(), { padding: [25, 25], maxZoom: 14 });
+        if (nbKey !== lastNbFitRef.current) {
+          lastNbFitRef.current = nbKey;
+          map.fitBounds(poly.getBounds(), { padding: [25, 25], maxZoom: 14 });
+        }
       }
+    } else {
+      lastNbFitRef.current = "";
     }
 
     if (activePolygon && activePolygon.length >= 3) {

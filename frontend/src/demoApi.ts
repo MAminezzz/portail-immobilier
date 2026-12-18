@@ -553,6 +553,18 @@ interface DemoDeltas {
     email_sent_at: string | null;
     created_at: string;
   }>;
+  notifications?: Array<{
+    id: string;
+    user_id: string;
+    kind: string;
+    title: string;
+    message: string;
+    property_id: string | null;
+    visit_id: string | null;
+    email_sent_at: string | null;
+    is_read: boolean;
+    created_at: string;
+  }>;
   visits: Array<{
     id: string;
     property_id: string;
@@ -629,6 +641,7 @@ function createInitialDeltas(): DemoDeltas {
       },
     ],
     alerts: [],
+    notifications: [],
     visits: [
       {
         id: "visit-demo-1",
@@ -931,6 +944,20 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       role: "client",
     };
     saveRegisteredUser(email, { user: newUser, password });
+    state.notifications = state.notifications || [];
+    state.notifications.unshift({
+      id: `notif-welcome-${Date.now()}`,
+      user_id: newUser.id,
+      kind: "welcome",
+      title: `Bienvenue sur AtlasImmo, ${newUser.full_name} !`,
+      message: `Votre compte personnel est prêt. Un e-mail de bienvenue a été envoyé à ${email} (en environnement serveur avec SMTP/Mailpit).`,
+      property_id: null,
+      visit_id: null,
+      email_sent_at: new Date().toISOString(),
+      is_read: false,
+      created_at: new Date().toISOString(),
+    });
+    saveState(state);
     return { access_token: `demo:${email}`, user: newUser } as T;
   }
   if (path === "/api/auth/me") {
@@ -1344,14 +1371,27 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
     return { ok: true } as T;
   }
 
-  // ALERTS
+  // ALERTS & CLIENT NOTIFICATIONS
   if (path === "/api/alerts") {
-    return { items: state.alerts, unread_count: state.alerts.filter((a) => !a.is_read).length } as T;
+    const uid = user?.id;
+    const notifications = (state.notifications || []).filter((n) => !uid || n.user_id === uid);
+    const unread_count =
+      state.alerts.filter((a) => !a.is_read).length + notifications.filter((n) => !n.is_read).length;
+    return { items: state.alerts, notifications, unread_count } as T;
   }
   if (path === "/api/alerts/read-all" && method === "POST") {
     state.alerts = state.alerts.map((a) => ({ ...a, is_read: true }));
+    state.notifications = (state.notifications || []).map((n) =>
+      !user || n.user_id === user.id ? { ...n, is_read: true } : n
+    );
     saveState(state);
     return { ok: true } as T;
+  }
+  if (path.startsWith("/api/alerts/notifications/") && path.endsWith("/read") && method === "PATCH") {
+    const nid = path.split("/")[4];
+    state.notifications = (state.notifications || []).map((n) => (n.id === nid ? { ...n, is_read: true } : n));
+    saveState(state);
+    return { id: nid, is_read: true } as T;
   }
   if (path.startsWith("/api/alerts/") && path.endsWith("/read") && method === "PATCH") {
     const aid = path.split("/")[3];
@@ -1435,12 +1475,73 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       created_at: new Date().toISOString(),
     };
     state.visits.unshift(created);
+    const slotTxt = new Date(created.scheduled_start).toLocaleString("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    state.notifications = state.notifications || [];
+    state.notifications.unshift({
+      id: `notif-visit-req-${Date.now()}`,
+      user_id: created.client_id,
+      kind: "visit_requested",
+      title: `Réservation de visite enregistrée — ${prop.title}`,
+      message: `Votre demande pour le ${slotTxt} (${prop.neighborhood}, ${prop.city}) avec ${created.agent_name} est en attente. Un e-mail récapitulatif a été envoyé à ${created.client_email}.`,
+      property_id: prop.id,
+      visit_id: created.id,
+      email_sent_at: new Date().toISOString(),
+      is_read: false,
+      created_at: new Date().toISOString(),
+    });
     saveState(state);
     return created as T;
   }
   if (path.startsWith("/api/visits/") && path.endsWith("/status") && method === "PATCH") {
     const vid = path.split("/")[3];
+    const visit = state.visits.find((v) => v.id === vid);
     state.visits = state.visits.map((v) => (v.id === vid ? { ...v, status: body.status } : v));
+    if (visit && (body.status === "confirmee" || body.status === "annulee" || body.status === "terminee")) {
+      const slotTxt = new Date(visit.scheduled_start).toLocaleString("fr-FR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const meta: Record<string, { kind: string; title: string; message: string }> = {
+        confirmee: {
+          kind: "visit_confirmed",
+          title: `Visite acceptée et confirmée — ${visit.property_title}`,
+          message: `Votre conseiller ${visit.agent_name} a confirmé votre visite du ${slotTxt} (${visit.property_address}). Un e-mail de confirmation a été envoyé à ${visit.client_email}.`,
+        },
+        annulee: {
+          kind: "visit_cancelled",
+          title: `Visite annulée — ${visit.property_title}`,
+          message: `Votre visite prévue le ${slotTxt} (${visit.property_neighborhood}, ${visit.property_city}) a été annulée. Un e-mail d'information a été envoyé à ${visit.client_email}.`,
+        },
+        terminee: {
+          kind: "visit_completed",
+          title: `Visite effectuée — ${visit.property_title}`,
+          message: `Merci pour votre visite du ${slotTxt} avec ${visit.agent_name}.`,
+        },
+      };
+      const m = meta[body.status];
+      state.notifications = state.notifications || [];
+      state.notifications.unshift({
+        id: `notif-visit-${Date.now()}`,
+        user_id: visit.client_id,
+        kind: m.kind,
+        title: m.title,
+        message: m.message,
+        property_id: visit.property_id,
+        visit_id: visit.id,
+        email_sent_at: new Date().toISOString(),
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+    }
     saveState(state);
     return { id: vid, status: body.status } as T;
   }
