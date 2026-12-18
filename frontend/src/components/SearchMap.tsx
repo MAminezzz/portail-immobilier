@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { Check, CircleDot, Eraser, LocateFixed, Pentagon, Undo2 } from "lucide-react";
-import { formatMad } from "../api";
-import { GeoPoint, NeighborhoodSpec, PropertyItem } from "../types";
+import { Check, CircleDot, Eraser, Layers, LocateFixed, Pentagon, Undo2 } from "lucide-react";
+import { assetUrl, formatMad, isStaticDemoMode } from "../api";
+import { GeoPoint, MapClusterItem, NeighborhoodSpec, PropertyItem } from "../types";
 
 interface Props {
   properties: PropertyItem[];
+  mapPoints?: PropertyItem[];
+  mapClusters?: MapClusterItem[];
+  totalResults?: number;
   neighborhoods: NeighborhoodSpec[];
   selectedCity?: string;
   selectedNeighborhood?: string;
@@ -15,6 +18,7 @@ interface Props {
   heightClass?: string;
   onApplyPolygon: (pts: GeoPoint[]) => void;
   onApplyRadius: (lat: number, lon: number, radiusKm: number) => void;
+  onSelectCluster?: (city: string, neighborhood: string) => void;
   onClearGeo: () => void;
 }
 
@@ -31,6 +35,9 @@ const CITY_FALLBACK_COORDS: Record<string, GeoPoint> = {
 
 export const SearchMap: React.FC<Props> = ({
   properties,
+  mapPoints,
+  mapClusters,
+  totalResults,
   neighborhoods,
   selectedCity,
   selectedNeighborhood,
@@ -40,6 +47,7 @@ export const SearchMap: React.FC<Props> = ({
   heightClass = "h-[460px] lg:h-[640px]",
   onApplyPolygon,
   onApplyRadius,
+  onSelectCluster,
   onClearGeo,
 }) => {
   const mapElRef = useRef<HTMLDivElement | null>(null);
@@ -54,6 +62,10 @@ export const SearchMap: React.FC<Props> = ({
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
 
+  const allPoints = mapPoints && mapPoints.length > 0 ? mapPoints : properties;
+  const usingServerClusters =
+    Boolean(mapClusters && mapClusters.length > 0) && (!mapPoints || mapPoints.length === 0) && (totalResults || 0) > properties.length;
+
   useEffect(() => {
     setLocalRadiusKm(radiusKm);
   }, [radiusKm]);
@@ -61,7 +73,7 @@ export const SearchMap: React.FC<Props> = ({
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
     const map = L.map(mapElRef.current, {
-      center: [33.58, -7.63],
+      center: [32.9, -7.1],
       zoom: 6,
     });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -83,15 +95,13 @@ export const SearchMap: React.FC<Props> = ({
     };
   }, []);
 
-  // Re-invalidate Leaflet dimensions when container switches layout modes
   useEffect(() => {
     const t = setTimeout(() => {
       mapRef.current?.invalidateSize();
     }, 150);
     return () => clearTimeout(t);
-  }, [heightClass, properties.length]);
+  }, [heightClass, allPoints.length, mapClusters?.length]);
 
-  // Map click handler based on mode
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -111,12 +121,11 @@ export const SearchMap: React.FC<Props> = ({
     };
   }, [mode, localRadiusKm, onApplyRadius]);
 
-  // "Autour d'ici" handler with browser geolocation + graceful city fallback
   const handleAroundHere = () => {
     setGeoNotice(null);
     setMode("radius");
     const fallbackPt =
-      (selectedNeighborhood && neighborhoods.find((n) => n.name === selectedNeighborhood))
+      selectedNeighborhood && neighborhoods.find((n) => n.name === selectedNeighborhood)
         ? {
             lat: neighborhoods.find((n) => n.name === selectedNeighborhood)!.center_lat,
             lon: neighborhoods.find((n) => n.name === selectedNeighborhood)!.center_lon,
@@ -149,14 +158,44 @@ export const SearchMap: React.FC<Props> = ({
     );
   };
 
-  // Render property markers WITH zoom-adaptive marker clustering
+  // Render ALL matching properties on map: neighborhood clusters when > 1,200 hits, or ALL pins when <= 1,200 hits
   useEffect(() => {
     const layer = markersLayerRef.current;
     const map = mapRef.current;
     if (!layer || !map) return;
     layer.clearLayers();
 
-    const validProps = properties.filter((p) => {
+    if (usingServerClusters && mapClusters) {
+      const boundsPts: L.LatLngExpression[] = mapClusters.map((c) => [c.lat, c.lon]);
+      if (boundsPts.length > 0 && mode === "browse" && !radiusCenter && (!activePolygon || activePolygon.length === 0)) {
+        map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 36], maxZoom: 12 });
+      }
+
+      mapClusters.forEach((c) => {
+        const size = c.count >= 1000 ? 48 : c.count >= 300 ? 42 : 36;
+        const clusterIcon = L.divIcon({
+          className: "atlas-cluster-wrapper",
+          html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:linear-gradient(135deg,#0B1633,#1D356B);border:2.5px solid #DFB84D;color:#FEF3C7;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(8,17,36,0.5);cursor:pointer;">${c.count.toLocaleString("fr-MA")}</div>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+        });
+        const marker = L.marker([c.lat, c.lon], { icon: clusterIcon });
+        marker.bindTooltip(
+          `<b>${c.neighborhood} (${c.city})</b><br/>${c.count.toLocaleString("fr-MA")} biens disponibles · Cliquer pour afficher tous les points`,
+          { direction: "top" }
+        );
+        marker.on("click", () => {
+          map.setView([c.lat, c.lon], 14);
+          if (onSelectCluster) {
+            onSelectCluster(c.city, c.neighborhood);
+          }
+        });
+        marker.addTo(layer);
+      });
+      return;
+    }
+
+    const validProps = allPoints.filter((p) => {
       const lat = p.location?.lat ?? p.latitude;
       const lon = p.location?.lon ?? p.longitude;
       return lat !== undefined && lon !== undefined;
@@ -169,11 +208,11 @@ export const SearchMap: React.FC<Props> = ({
 
     if (boundsPts.length > 0 && mode === "browse" && !radiusCenter && (!activePolygon || activePolygon.length === 0)) {
       const bounds = L.latLngBounds(boundsPts);
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
     }
 
     const currentZoom = map.getZoom();
-    const shouldCluster = currentZoom < 14 && validProps.length > 2;
+    const shouldCluster = currentZoom < 14 && validProps.length > 35;
     const cellSizePx = currentZoom <= 8 ? 58 : currentZoom <= 11 ? 50 : 42;
 
     if (shouldCluster) {
@@ -196,11 +235,12 @@ export const SearchMap: React.FC<Props> = ({
         const avgLat = group.reduce((s, p) => s + (p.location?.lat ?? p.latitude!), 0) / group.length;
         const avgLon = group.reduce((s, p) => s + (p.location?.lon ?? p.longitude!), 0) / group.length;
 
+        const size = group.length >= 100 ? 44 : 38;
         const clusterIcon = L.divIcon({
           className: "atlas-cluster-wrapper",
-          html: `<div style="width:38px;height:38px;border-radius:9999px;background:linear-gradient(135deg,#0D1B36,#1F355E);border:2.5px solid #DFB84D;color:#FAEAB8;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(8,17,36,0.45);cursor:pointer;">${group.length}</div>`,
-          iconSize: [38, 38],
-          iconAnchor: [19, 19],
+          html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:linear-gradient(135deg,#0D1B36,#1F355E);border:2.5px solid #DFB84D;color:#FAEAB8;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(8,17,36,0.45);cursor:pointer;">${group.length}</div>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
         });
 
         const clusterMarker = L.marker([avgLat, avgLon], { icon: clusterIcon });
@@ -218,9 +258,8 @@ export const SearchMap: React.FC<Props> = ({
     } else {
       validProps.forEach((p) => addSingleMarker(p, layer));
     }
-  }, [properties, mode, radiusCenter, activePolygon, zoomLevel]);
+  }, [allPoints, mapClusters, usingServerClusters, mode, radiusCenter, activePolygon, zoomLevel, onSelectCluster]);
 
-  // Render polygons / radius overlays
   useEffect(() => {
     const layer = geoLayerRef.current;
     const map = mapRef.current;
@@ -278,6 +317,10 @@ export const SearchMap: React.FC<Props> = ({
       }).addTo(layer);
     }
   }, [neighborhoods, selectedNeighborhood, activePolygon, draftPoints, radiusCenter, localRadiusKm]);
+
+  const mapBadgeText = usingServerClusters
+    ? `${(totalResults || 0).toLocaleString("fr-MA")} biens répartis sur ${mapClusters?.length || 0} quartiers — cliquez sur un secteur`
+    : `${allPoints.length.toLocaleString("fr-MA")} biens affichés sur la carte`;
 
   return (
     <div className="rounded-2xl overflow-hidden border border-ivory-300/90 dark:border-gold-500/25 bg-ivory-50 dark:bg-navy-800 shadow-[0_14px_34px_-14px_rgba(13,27,54,0.18)] flex flex-col">
@@ -386,6 +429,13 @@ export const SearchMap: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Live Map Coverage Strip */}
+      <div className="px-3 py-1.5 bg-navy-950/90 text-gold-200 text-[11px] font-medium flex items-center justify-between border-b border-gold-500/20">
+        <span className="inline-flex items-center gap-1.5">
+          <Layers className="w-3.5 h-3.5 text-gold-400" /> {mapBadgeText}
+        </span>
+      </div>
+
       {(mode !== "browse" || geoNotice) && (
         <div className="px-3 py-1.5 bg-gold-400/15 text-navy-900 dark:text-gold-200 text-xs border-b border-gold-500/30">
           {geoNotice
@@ -412,14 +462,15 @@ function addSingleMarker(p: PropertyItem, layer: L.LayerGroup): void {
     fillOpacity: 0.94,
   });
 
-  const img = p.images?.[0] || "";
+  const img = p.images?.[0] ? assetUrl(p.images[0]) : "";
+  const href = isStaticDemoMode ? `#/biens/${p.id}` : `/biens/${p.id}`;
   const popupHtml = `
     <div style="min-width:215px;font-family:sans-serif">
       ${img ? `<img src="${img}" alt="${p.title}" style="width:100%;height:96px;object-fit:cover;border-radius:8px;margin-bottom:6px" />` : ""}
       <div style="font-weight:700;font-size:13px;color:#0D1B36">${p.title}</div>
       <div style="font-size:12px;color:#475569;margin:2px 0">${p.neighborhood}, ${p.city}</div>
       <div style="font-weight:700;color:#A87E1E;font-size:13px">${formatMad(p.price_mad, p.transaction_type)} · ${p.surface_m2} m²</div>
-      <a href="/biens/${p.id}" style="display:inline-block;margin-top:6px;font-size:12px;color:#0D1B36;font-weight:600;text-decoration:underline">Voir la fiche →</a>
+      <a href="${href}" style="display:inline-block;margin-top:6px;font-size:12px;color:#0D1B36;font-weight:600;text-decoration:underline">Voir la fiche →</a>
     </div>
   `;
   marker.bindPopup(popupHtml);

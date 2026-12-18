@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 720
     smtp_host: str = "localhost"
     smtp_port: int = 1025
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = False
     mail_from: str = "alertes@atlasimmo.ma"
     worker_poll_interval: float = 1.5
     worker_batch_size: int = 250

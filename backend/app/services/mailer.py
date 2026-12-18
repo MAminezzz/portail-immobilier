@@ -4,6 +4,17 @@ from email.message import EmailMessage
 from app.config import settings
 
 
+def _deliver_email(msg: EmailMessage) -> bool:
+    timeout = 10
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=timeout) as server:
+        if settings.smtp_use_tls:
+            server.starttls()
+        if settings.smtp_user and settings.smtp_password:
+            server.login(settings.smtp_user, settings.smtp_password)
+        server.send_message(msg)
+    return True
+
+
 def send_alert_email(
     to_email: str,
     user_name: str,
@@ -36,9 +47,34 @@ Cordialement,
 L'équipe AtlasImmo
 """
     )
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=5) as server:
-        server.send_message(msg)
-    return True
+    return _deliver_email(msg)
+
+
+def send_saved_search_confirmation_email(
+    to_email: str,
+    user_name: str,
+    search_name: str,
+    matching_count: int,
+) -> bool:
+    msg = EmailMessage()
+    msg["Subject"] = f"[AtlasImmo] Alerte activée : « {search_name} »"
+    msg["From"] = settings.mail_from
+    msg["To"] = to_email
+    msg.set_content(
+        f"""Bonjour {user_name},
+
+Votre alerte immobilière « {search_name} » est désormais active sur AtlasImmo.
+
+- Annonces actuellement disponibles correspondant à vos critères : {matching_count}
+- Veille automatique : dès qu'un nouveau bien correspondant est publié par un conseiller, vous recevrez une notification dans l'application et un e-mail sur {to_email}.
+
+Gérez vos alertes : http://localhost:5173/favoris-alertes
+
+Cordialement,
+L'équipe AtlasImmo
+"""
+    )
+    return _deliver_email(msg)
 
 
 def send_visit_status_email(
@@ -79,6 +115,4 @@ Cordialement,
 L'équipe AtlasImmo
 """
     )
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=5) as server:
-        server.send_message(msg)
-    return True
+    return _deliver_email(msg)

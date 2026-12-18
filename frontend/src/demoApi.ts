@@ -119,40 +119,117 @@ const LOCAL_IMAGES_BY_TYPE: Record<string, string[]> = {
   ],
 };
 
-const DEMO_USERS: Record<string, User> = {
+const DEMO_ACCOUNTS_INTERNAL: Record<string, { user: User; password: string }> = {
   "client@atlasimmo.ma": {
-    id: "u-client-1",
-    email: "client@atlasimmo.ma",
-    full_name: "Salma El Amrani",
-    phone: "+212 661 11 22 33",
-    role: "client",
+    password: "AtlasClient2026!",
+    user: {
+      id: "u-client-1",
+      email: "client@atlasimmo.ma",
+      full_name: "Salma El Amrani",
+      phone: "+212 661 11 22 33",
+      role: "client",
+    },
   },
   "agent.casa@atlasimmo.ma": {
-    id: "u-agent-casa",
-    email: "agent.casa@atlasimmo.ma",
-    full_name: "Amine Mansouri",
-    phone: "+212 660 40 55 10",
-    role: "agent",
-    agent_id: "ag-casa",
-    agency_id: "agency-casa",
+    password: "AtlasAgent2026!",
+    user: {
+      id: "u-agent-casa",
+      email: "agent.casa@atlasimmo.ma",
+      full_name: "Amine Mansouri",
+      phone: "+212 660 40 55 10",
+      role: "agent",
+      agent_id: "ag-casa",
+      agency_id: "agency-casa",
+    },
   },
   "agent.rabat@atlasimmo.ma": {
-    id: "u-agent-rabat",
-    email: "agent.rabat@atlasimmo.ma",
-    full_name: "Nadia Benali",
-    phone: "+212 660 41 55 11",
-    role: "agent",
-    agent_id: "ag-rabat",
-    agency_id: "agency-rabat",
+    password: "AtlasAgent2026!",
+    user: {
+      id: "u-agent-rabat",
+      email: "agent.rabat@atlasimmo.ma",
+      full_name: "Mouad Benali",
+      phone: "+212 660 41 55 11",
+      role: "agent",
+      agent_id: "ag-rabat",
+      agency_id: "agency-rabat",
+    },
+  },
+  "agent.marrakech@atlasimmo.ma": {
+    password: "AtlasAgent2026!",
+    user: {
+      id: "u-agent-marrakech",
+      email: "agent.marrakech@atlasimmo.ma",
+      full_name: "Laila Naciri",
+      phone: "+212 660 42 55 12",
+      role: "agent",
+      agent_id: "ag-marrakech",
+      agency_id: "agency-marrakech",
+    },
+  },
+  "agent.tanger@atlasimmo.ma": {
+    password: "AtlasAgent2026!",
+    user: {
+      id: "u-agent-tanger",
+      email: "agent.tanger@atlasimmo.ma",
+      full_name: "Hamza El Fassi",
+      phone: "+212 660 43 55 13",
+      role: "agent",
+      agent_id: "ag-tanger",
+      agency_id: "agency-tanger",
+    },
+  },
+  "agent.agadir@atlasimmo.ma": {
+    password: "AtlasAgent2026!",
+    user: {
+      id: "u-agent-agadir",
+      email: "agent.agadir@atlasimmo.ma",
+      full_name: "Sanaa Oukili",
+      phone: "+212 660 44 55 14",
+      role: "agent",
+      agent_id: "ag-agadir",
+      agency_id: "agency-agadir",
+    },
+  },
+  "agent.fes@atlasimmo.ma": {
+    password: "AtlasAgent2026!",
+    user: {
+      id: "u-agent-fes",
+      email: "agent.fes@atlasimmo.ma",
+      full_name: "Driss Tahiri",
+      phone: "+212 660 45 55 15",
+      role: "agent",
+      agent_id: "ag-fes",
+      agency_id: "agency-fes",
+    },
   },
   "admin@atlasimmo.ma": {
-    id: "u-admin-1",
-    email: "admin@atlasimmo.ma",
-    full_name: "Karim Benjelloun (Admin)",
-    phone: "+212 661 00 00 01",
-    role: "admin",
+    password: "AtlasAdmin2026!",
+    user: {
+      id: "u-admin-1",
+      email: "admin@atlasimmo.ma",
+      full_name: "Karim Benjelloun (Admin)",
+      phone: "+212 661 00 00 01",
+      role: "admin",
+    },
   },
 };
+
+const REGISTERED_USERS_KEY = "atlasimmo_gh_registered_users_v1";
+
+function getRegisteredUsers(): Record<string, { user: User; password: string }> {
+  try {
+    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRegisteredUser(email: string, entry: { user: User; password: string }): void {
+  const all = getRegisteredUsers();
+  all[email] = entry;
+  localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(all));
+}
 
 const INITIAL_AGENCIES = [
   { id: "agency-casa", name: "AtlasImmo Casablanca Prestige", city: "Casablanca", address: "142 Boulevard d'Anfa, Casablanca", phone: "+212 522 39 10 00", email: "casa@atlasimmo.ma" },
@@ -630,7 +707,11 @@ function getDemoUser(): User | null {
   if (!token) return null;
   if (token.startsWith("demo:")) {
     const email = token.slice(5);
-    return DEMO_USERS[email] || { id: "u-custom", email, full_name: email.split("@")[0], role: "client" };
+    const reg = getRegisteredUsers();
+    return (
+      DEMO_ACCOUNTS_INTERNAL[email]?.user ||
+      reg[email]?.user || { id: "u-custom", email, full_name: email.split("@")[0], role: "client" }
+    );
   }
   return null;
 }
@@ -826,13 +907,22 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
 
   // AUTH
   if (path === "/api/auth/login" && method === "POST") {
-    const email = String(body.email || "").toLowerCase();
-    const found = DEMO_USERS[email];
-    if (!found) throw new Error("Identifiants incorrects en mode démo (utilisez l'accès rapide 1-clic)");
-    return { access_token: `demo:${email}`, user: found } as T;
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const reg = getRegisteredUsers();
+    const entry = DEMO_ACCOUNTS_INTERNAL[email] || reg[email];
+    if (!entry || entry.password !== password) {
+      throw new Error("E-mail ou mot de passe incorrect.");
+    }
+    return { access_token: `demo:${email}`, user: entry.user } as T;
   }
   if (path === "/api/auth/register" && method === "POST") {
-    const email = String(body.email || "").toLowerCase();
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const reg = getRegisteredUsers();
+    if (DEMO_ACCOUNTS_INTERNAL[email] || reg[email]) {
+      throw new Error("Un compte existe déjà avec cette adresse e-mail.");
+    }
     const newUser: User = {
       id: `u-${Date.now()}`,
       email,
@@ -840,7 +930,7 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       phone: body.phone || null,
       role: "client",
     };
-    DEMO_USERS[email] = newUser;
+    saveRegisteredUser(email, { user: newUser, password });
     return { access_token: `demo:${email}`, user: newUser } as T;
   }
   if (path === "/api/auth/me") {
@@ -956,6 +1046,7 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
     const nbCounts = new Map<string, number>();
     const txCounts = new Map<string, number>();
     const typeCounts = new Map<string, number>();
+    const nbGeoAgg = new Map<number, { count: number; sumLat: number; sumLon: number; sumPrice: number }>();
 
     const matchedExtra = state.createdProperties.filter((p) => matchesFullProp(p, f, tokens));
     const matchedCompact: CompactRecord[] = [];
@@ -972,6 +1063,16 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       nbCounts.set(nb.name, (nbCounts.get(nb.name) || 0) + 1);
       txCounts.set(r.tx, (txCounts.get(r.tx) || 0) + 1);
       typeCounts.set(r.type, (typeCounts.get(r.type) || 0) + 1);
+
+      let g = nbGeoAgg.get(r.nbIdx);
+      if (!g) {
+        g = { count: 0, sumLat: 0, sumLon: 0, sumPrice: 0 };
+        nbGeoAgg.set(r.nbIdx, g);
+      }
+      g.count++;
+      g.sumLat += r.lat;
+      g.sumLon += r.lon;
+      g.sumPrice += r.price;
     }
 
     for (const p of matchedExtra) {
@@ -980,6 +1081,18 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       txCounts.set(p.transaction_type, (txCounts.get(p.transaction_type) || 0) + 1);
       typeCounts.set(p.property_type, (typeCounts.get(p.property_type) || 0) + 1);
     }
+
+    const map_clusters = Array.from(nbGeoAgg.entries()).map(([nbIdx, g]) => {
+      const nb = NEIGHBORHOOD_SPECS[nbIdx];
+      return {
+        neighborhood: nb.name,
+        city: nb.city,
+        count: g.count,
+        lat: +(g.sumLat / g.count).toFixed(5),
+        lon: +(g.sumLon / g.count).toFixed(5),
+        avg_price_mad: Math.round(g.sumPrice / g.count),
+      };
+    });
 
     if (f.sort_by === "price_asc") {
       matchedCompact.sort((a, b) => a.price - b.price);
@@ -1019,11 +1132,28 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       pageItems.push(item);
     }
 
+    // Build ALL matching map pins when result set <= 1200 so map shows every single property
+    const map_points: PropertyItem[] = [];
+    if (total > 0 && total <= 1200) {
+      for (const p of matchedExtra) {
+        map_points.push(p);
+      }
+      for (let i = 0; i < matchedCompact.length && map_points.length < 1200; i++) {
+        const rec = matchedCompact[i];
+        let item = hydrateCompact(rec);
+        const patch = state.updatedProperties[rec.id];
+        if (patch) item = { ...item, ...patch };
+        map_points.push(item);
+      }
+    }
+
     const res: SearchResponse = {
       total,
       page,
       page_size: pageSize,
       items: pageItems,
+      map_points,
+      map_clusters,
       facets: {
         cities: toSortedBuckets(cityCounts),
         neighborhoods: toSortedBuckets(nbCounts),
@@ -1171,6 +1301,32 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
         created_at: new Date().toISOString(),
       };
       state.savedSearches.unshift(ss);
+
+      // Immediately match latest corresponding properties so user sees alerts work right away
+      const { list } = ensure30kRecords();
+      const tokens = ss.criteria?.q ? normStr(String(ss.criteria.q)).split(/\s+/).filter(Boolean) : [];
+      let triggered = 0;
+      for (let i = 0; i < list.length && triggered < 3; i++) {
+        const r = list[i];
+        if (!matchesCompact(r, ss.criteria || {}, tokens)) continue;
+        const prop = hydrateCompact(r);
+        state.alerts.unshift({
+          id: `alert-${Date.now()}-${i}`,
+          saved_search_id: ss.id,
+          saved_search_name: ss.name,
+          property_id: prop.id,
+          property_title: prop.title,
+          property_city: prop.city,
+          property_neighborhood: prop.neighborhood,
+          price_mad: prop.price_mad,
+          transaction_type: prop.transaction_type,
+          is_read: false,
+          email_sent_at: ss.email_alerts ? new Date().toISOString() : null,
+          created_at: new Date().toISOString(),
+        });
+        triggered++;
+      }
+
       saveState(state);
       return ss as T;
     }

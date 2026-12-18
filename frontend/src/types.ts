@@ -63,11 +63,22 @@ export interface FacetBucket {
   count: number;
 }
 
+export interface MapClusterItem {
+  neighborhood: string;
+  city: string;
+  count: number;
+  lat: number;
+  lon: number;
+  avg_price_mad: number;
+}
+
 export interface SearchResponse {
   total: number;
   page: number;
   page_size: number;
   items: PropertyItem[];
+  map_points?: PropertyItem[];
+  map_clusters?: MapClusterItem[];
   facets: {
     cities: FacetBucket[];
     neighborhoods: FacetBucket[];

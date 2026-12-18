@@ -658,6 +658,9 @@ export const SearchPage: React.FC = () => {
           >
             <SearchMap
               properties={data?.items || []}
+              mapPoints={data?.map_points}
+              mapClusters={data?.map_clusters}
+              totalResults={data?.total}
               neighborhoods={neighborhoods}
               selectedCity={filters.city}
               selectedNeighborhood={filters.neighborhood}
@@ -669,6 +672,9 @@ export const SearchPage: React.FC = () => {
               }
               radiusKm={filters.radius_km || 5}
               heightClass={viewMode === "split" ? "h-[420px] lg:h-[680px]" : "h-[520px] lg:h-[680px]"}
+              onSelectCluster={(cCity, cNb) =>
+                updateFilter({ city: cCity || filters.city, neighborhood: cNb })
+              }
               onApplyPolygon={(pts: GeoPoint[]) =>
                 updateFilter({ polygon: pts, center_lat: undefined, center_lon: undefined, radius_km: undefined })
               }

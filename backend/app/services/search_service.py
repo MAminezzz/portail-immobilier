@@ -158,7 +158,14 @@ def search_properties(
 
     aggs = {
         "cities": {"terms": {"field": "city", "size": 20}},
-        "neighborhoods": {"terms": {"field": "neighborhood", "size": 30}},
+        "neighborhoods": {
+            "terms": {"field": "neighborhood", "size": 35},
+            "aggs": {
+                "city_hit": {"top_hits": {"size": 1, "_source": ["city", "neighborhood"]}},
+                "centroid": {"geo_centroid": {"field": "location"}},
+                "avg_price": {"avg": {"field": "price_mad"}},
+            },
+        },
         "transaction_types": {"terms": {"field": "transaction_type", "size": 5}},
         "property_types": {"terms": {"field": "property_type", "size": 15}},
         "rooms": {"terms": {"field": "rooms", "size": 10, "order": {"_key": "asc"}}},
@@ -205,6 +212,66 @@ def search_properties(
         items.append(src)
 
     raw_aggs = resp.get("aggregations", {})
+
+    # Build map_clusters across all matching neighborhoods (totals sum to 100% of total results)
+    map_clusters = []
+    for b in raw_aggs.get("neighborhoods", {}).get("buckets", []):
+        centroid_loc = b.get("centroid", {}).get("location") or {}
+        top_src = (b.get("city_hit", {}).get("hits", {}).get("hits") or [{}])[0].get("_source", {})
+        if centroid_loc.get("lat") is not None and centroid_loc.get("lon") is not None:
+            map_clusters.append(
+                {
+                    "neighborhood": b["key"],
+                    "city": top_src.get("city", ""),
+                    "count": b["doc_count"],
+                    "lat": round(float(centroid_loc["lat"]), 5),
+                    "lon": round(float(centroid_loc["lon"]), 5),
+                    "avg_price_mad": round(float(b.get("avg_price", {}).get("value") or 0)),
+                }
+            )
+
+    # When filtered/zoomed set <= 1200, also fetch ALL matching map pins (not limited to page_size=18)
+    map_points = []
+    if 0 < total <= 1200:
+        if total <= len(items):
+            map_points = [
+                {
+                    "id": it["id"],
+                    "title": it["title"],
+                    "city": it["city"],
+                    "neighborhood": it["neighborhood"],
+                    "transaction_type": it["transaction_type"],
+                    "property_type": it["property_type"],
+                    "price_mad": it["price_mad"],
+                    "surface_m2": it["surface_m2"],
+                    "rooms": it["rooms"],
+                    "location": it["location"],
+                }
+                for it in items
+            ]
+        else:
+            map_resp = es.search(
+                index=settings.es_index_properties,
+                body={
+                    "size": 1200,
+                    "query": query,
+                    "sort": sort_clause,
+                    "_source": [
+                        "id",
+                        "title",
+                        "city",
+                        "neighborhood",
+                        "transaction_type",
+                        "property_type",
+                        "price_mad",
+                        "surface_m2",
+                        "rooms",
+                        "location",
+                    ],
+                },
+            )
+            map_points = [h["_source"] for h in map_resp["hits"]["hits"]]
+
     facets = {
         "cities": [{"key": b["key"], "count": b["doc_count"]} for b in raw_aggs.get("cities", {}).get("buckets", [])],
         "neighborhoods": [
@@ -232,6 +299,8 @@ def search_properties(
         "page": page,
         "page_size": page_size,
         "items": items,
+        "map_points": map_points,
+        "map_clusters": map_clusters,
         "facets": facets,
         "observability": {
             "engine": "Elasticsearch",

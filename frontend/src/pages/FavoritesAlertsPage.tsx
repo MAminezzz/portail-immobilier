@@ -129,6 +129,42 @@ export const FavoritesAlertsPage: React.FC = () => {
           )}
         </div>
 
+        <div className="p-5 rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 text-white border border-gold-500/35 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs shadow-lg">
+          <div className="flex items-start gap-2.5">
+            <span className="w-6 h-6 rounded-full bg-gold-500 text-navy-950 font-extrabold flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div>
+              <div className="font-bold text-gold-300">Sauvegardez vos critères</div>
+              <p className="text-slate-300 mt-0.5 leading-relaxed">
+                Depuis <Link to="/recherche" className="underline text-gold-200">Explorer</Link>, filtrez par ville, budget, rayon ou polygone sur la carte puis cliquez sur <strong>« Créer une alerte »</strong>.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5">
+            <span className="w-6 h-6 rounded-full bg-gold-500 text-navy-950 font-extrabold flex items-center justify-center shrink-0">
+              2
+            </span>
+            <div>
+              <div className="font-bold text-gold-300">Veille automatique en direct</div>
+              <p className="text-slate-300 mt-0.5 leading-relaxed">
+                À chaque nouvelle publication par un conseiller, notre moteur vérifie instantanément toutes vos recherches actives sans aucun doublon.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5">
+            <span className="w-6 h-6 rounded-full bg-gold-500 text-navy-950 font-extrabold flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div>
+              <div className="font-bold text-gold-300">Notification &amp; E-mail client</div>
+              <p className="text-slate-300 mt-0.5 leading-relaxed">
+                Vous recevez un badge rouge ici-même ainsi qu&apos;un e-mail automatique sur votre adresse d&apos;inscription dès qu&apos;un bien correspond.
+              </p>
+            </div>
+          </div>
+        </div>
+
         {alerts.length === 0 ? (
           <div className="p-6 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300 dark:border-gold-500/20 text-sm text-slate-600 dark:text-slate-300">
             Aucune alerte déclenchée pour l&apos;instant. Dès qu&apos;un nouveau bien correspond à l&apos;une de vos
