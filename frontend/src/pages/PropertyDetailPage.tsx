@@ -20,7 +20,7 @@ import {
   Trees,
   UserCheck,
 } from "lucide-react";
-import { apiFetch, formatMad } from "../api";
+import { apiFetch, assetUrl, formatMad } from "../api";
 import { PropertyCard } from "../components/PropertyCard";
 import { useAuth } from "../context/AuthContext";
 import { PropertyItem, SearchResponse } from "../types";
@@ -235,7 +235,7 @@ export const PropertyDetailPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 relative h-80 sm:h-[440px] rounded-2xl overflow-hidden shadow-lg border border-ivory-300 dark:border-gold-500/20 group">
           <img
-            src={gallery[activePhoto]}
+            src={assetUrl(gallery[activePhoto])}
             alt={`${prop.title} — vue ${activePhoto + 1}`}
             className="w-full h-full object-cover transition-transform duration-500"
           />
@@ -274,7 +274,7 @@ export const PropertyDetailPage: React.FC = () => {
                 activePhoto === idx ? "border-gold-500" : "border-transparent opacity-85 hover:opacity-100"
               }`}
             >
-              <img src={src} alt={`${prop.title} miniature ${idx + 1}`} className="w-full h-full object-cover" />
+              <img src={assetUrl(src)} alt={`${prop.title} miniature ${idx + 1}`} className="w-full h-full object-cover" />
             </button>
           ))}
         </div>

@@ -1,6 +1,7 @@
 import React from "react";
 import { MotionConfig } from "framer-motion";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { isStaticDemoMode } from "./api";
 import { Footer } from "./components/Footer";
 import { Navbar } from "./components/Navbar";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -39,10 +40,11 @@ const RequireAuth: React.FC<{ children: React.ReactElement; reason?: "detail" | 
 };
 
 export const App: React.FC = () => {
+  const Router = isStaticDemoMode ? HashRouter : BrowserRouter;
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
-        <BrowserRouter>
+        <Router>
           <div className="min-h-screen flex flex-col">
             <Navbar />
             <main className="flex-1">
@@ -103,7 +105,7 @@ export const App: React.FC = () => {
             </main>
             <Footer />
           </div>
-        </BrowserRouter>
+        </Router>
       </AuthProvider>
     </MotionConfig>
   );

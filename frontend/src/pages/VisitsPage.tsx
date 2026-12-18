@@ -12,7 +12,7 @@ import {
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { apiFetch, formatMad } from "../api";
+import { apiFetch, assetUrl, formatMad } from "../api";
 import { useAuth } from "../context/AuthContext";
 
 interface VisitItem {
@@ -214,7 +214,7 @@ export const VisitsPage: React.FC = () => {
                   <div className="flex items-start gap-4 min-w-0">
                     <Link to={`/biens/${v.property_id}`} className="shrink-0 group">
                       <img
-                        src={v.property_image || "/images/hero-villa-anfa.jpg"}
+                        src={assetUrl(v.property_image || "/images/hero-villa-anfa.jpg")}
                         alt={v.property_title}
                         className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border border-ivory-300 dark:border-gold-500/20 group-hover:scale-[1.03] transition"
                       />

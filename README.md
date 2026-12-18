@@ -1,5 +1,8 @@
 # AtlasImmo — Portail Immobilier Maroc (PostgreSQL + PostGIS & Elasticsearch)
 
+> **Live URL (Aperçu interactif en ligne)** : **[https://maminezzz.github.io/portail-immobilier/](https://maminezzz.github.io/portail-immobilier/)**  
+> *(Note : GitHub Pages sert l'interface interactive autonome avec comptes démo, carte Leaflet, recherche par rayon/polygone et prise de rendez-vous ; la stack complète à 30 000 biens PostgreSQL + PostGIS + Elasticsearch + Mailpit s'exécute via Docker ci-dessous.)*
+
 Projet universitaire — **Sujet 18 : Annonces immobilières**  
 Binôme : **MAminezzz** & **MouadWork**
 

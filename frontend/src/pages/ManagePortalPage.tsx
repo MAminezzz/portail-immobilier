@@ -18,7 +18,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { apiFetch, formatMad } from "../api";
+import { apiFetch, assetUrl, formatMad } from "../api";
 import { useAuth } from "../context/AuthContext";
 import { NeighborhoodSpec, PropertyItem } from "../types";
 
@@ -766,7 +766,7 @@ export const ManagePortalPage: React.FC = () => {
                         selected ? "border-gold-500 ring-1 ring-gold-400" : "border-transparent opacity-60 hover:opacity-100"
                       }`}
                     >
-                      <img src={url} alt="Aperçu bien" className="w-full h-full object-cover" />
+                      <img src={assetUrl(url)} alt="Aperçu bien" className="w-full h-full object-cover" />
                     </button>
                   );
                 })}
@@ -805,7 +805,7 @@ export const ManagePortalPage: React.FC = () => {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src={p.images?.[0] || PRESET_PHOTOS[0]}
+                    src={assetUrl(p.images?.[0] || PRESET_PHOTOS[0])}
                     alt={p.title}
                     className="w-14 h-14 rounded-xl object-cover shrink-0 border border-ivory-300"
                   />

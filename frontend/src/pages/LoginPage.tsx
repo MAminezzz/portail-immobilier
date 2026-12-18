@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, KeyRound, Lock, Sparkles, UserCheck } from "lucide-react";
+import { assetUrl } from "../api";
 import { useAuth } from "../context/AuthContext";
 
 const DEMO_ACCOUNTS = [
@@ -204,7 +205,7 @@ export const LoginPage: React.FC = () => {
         {/* Right Luxury Visual + 1-Click Demo Access */}
         <div className="lg:col-span-5 relative overflow-hidden rounded-3xl bg-navy-950 text-white border border-gold-500/30 shadow-xl p-6 flex flex-col justify-between">
           <img
-            src="/images/hero-riad-marrakech.jpg"
+            src={assetUrl("/images/hero-riad-marrakech.jpg")}
             alt="Riad de prestige au Maroc"
             className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
           />

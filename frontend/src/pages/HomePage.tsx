@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, BellRing, Building, CalendarCheck2, Lock, MapPin, Search, ShieldCheck, UserPlus } from "lucide-react";
-import { apiFetch } from "../api";
+import { apiFetch, assetUrl } from "../api";
 import { AnimatedCounter } from "../components/AnimatedCounter";
 import { HeroShowcase } from "../components/HeroShowcase";
 import { LuxuryGalleryMarquee } from "../components/LuxuryGalleryMarquee";
@@ -355,7 +355,7 @@ export const HomePage: React.FC = () => {
               className="group relative h-72 rounded-2xl overflow-hidden shadow-lg border border-slate-200/80 dark:border-slate-700/80"
             >
               <img
-                src={col.image}
+                src={assetUrl(col.image)}
                 alt={col.title}
                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
               />

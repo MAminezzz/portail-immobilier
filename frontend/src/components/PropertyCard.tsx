@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
 import { BedDouble, ChevronLeft, ChevronRight, Heart, MapPin, Maximize2, Sparkles } from "lucide-react";
-import { formatMad } from "../api";
+import { assetUrl, formatMad } from "../api";
 import { PropertyItem } from "../types";
 
 interface Props {
@@ -79,7 +79,7 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
         <div className="relative h-56 overflow-hidden">
           <Link to={`/biens/${property.id}`} className="block w-full h-full">
             <img
-              src={imgFallback ? rotatedLocal : images[imgIndex]}
+              src={assetUrl(imgFallback ? rotatedLocal : images[imgIndex])}
               alt={`${property.title} — photo ${imgIndex + 1}`}
               onError={() => setImgFallback(true)}
               className="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-700 ease-out"

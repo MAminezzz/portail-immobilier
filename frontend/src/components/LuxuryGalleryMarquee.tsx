@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Sparkles } from "lucide-react";
+import { assetUrl } from "../api";
 
 interface GalleryItem {
   image: string;
@@ -117,7 +118,7 @@ const GalleryTrack: React.FC<{ items: GalleryItem[]; reverse?: boolean }> = ({ i
             className="group relative w-[270px] sm:w-[320px] h-[200px] sm:h-[220px] rounded-2xl overflow-hidden shrink-0 border border-ivory-300/70 dark:border-gold-500/25 hover:border-gold-500 shadow-md hover:shadow-[0_20px_40px_-15px_rgba(201,154,46,0.38)] transition-all duration-300"
           >
             <img
-              src={item.image}
+              src={assetUrl(item.image)}
               alt={item.title}
               className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
             />

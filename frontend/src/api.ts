@@ -1,4 +1,21 @@
+import { demoFetch } from "./demoApi";
+
 const TOKEN_KEY = "atlasimmo_token";
+
+export const isStaticDemoMode: boolean =
+  import.meta.env.VITE_GITHUB_PAGES === "true" ||
+  (typeof window !== "undefined" && window.location.hostname.endsWith("github.io"));
+
+export function assetUrl(path: string): string {
+  if (!path) return path;
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
+    return path;
+  }
+  const base = import.meta.env.BASE_URL || "/";
+  const cleanBase = base.endsWith("/") ? base : `${base}/`;
+  const cleanPath = path.startsWith("/") ? path.slice(1) : path;
+  return `${cleanBase}${cleanPath}`;
+}
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -10,6 +27,10 @@ export function setToken(token: string | null): void {
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (isStaticDemoMode) {
+    return demoFetch<T>(path, options);
+  }
+
   const token = getToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

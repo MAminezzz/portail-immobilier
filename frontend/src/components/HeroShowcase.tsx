@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import { ChevronLeft, ChevronRight, MapPin, Sparkles } from "lucide-react";
+import { assetUrl } from "../api";
 
 export interface HeroSlide {
   id: string;
@@ -133,7 +134,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
         <AnimatePresence mode="sync">
           <motion.img
             key={currentSlide.id}
-            src={currentSlide.image}
+            src={assetUrl(currentSlide.image)}
             alt={currentSlide.title}
             initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, scale: 1.07 }}
             animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1.0 }}
@@ -280,7 +281,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     }`}
                   >
                     <img
-                      src={slide.image}
+                      src={assetUrl(slide.image)}
                       alt={slide.location}
                       className="w-full h-full object-cover"
                     />

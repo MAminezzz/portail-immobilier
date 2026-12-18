@@ -2,6 +2,7 @@ import React, { useRef } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { assetUrl } from "../api";
 
 export interface NeighborhoodMetric {
   city: string;
@@ -105,7 +106,7 @@ export const NeighborhoodCarousel: React.FC<NeighborhoodCarouselProps> = ({
               >
                 {/* Real photograph backdrop with editorial navy gradient */}
                 <img
-                  src={bgImg}
+                  src={assetUrl(bgImg)}
                   alt={`${item.neighborhood}, ${item.city}`}
                   className="absolute inset-0 w-full h-full object-cover opacity-45 group-hover:opacity-65 group-hover:scale-105 transition-all duration-500 pointer-events-none"
                 />
