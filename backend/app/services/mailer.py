@@ -1,17 +1,31 @@
+import logging
 import smtplib
 from email.message import EmailMessage
 
 from app.config import settings
 
+logger = logging.getLogger("atlasimmo.mailer")
+
 
 def _deliver_email(msg: EmailMessage) -> bool:
-    timeout = 10
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=timeout) as server:
-        if settings.smtp_use_tls:
-            server.starttls()
-        if settings.smtp_user and settings.smtp_password:
-            server.login(settings.smtp_user, settings.smtp_password)
-        server.send_message(msg)
+    timeout = 12
+    password = (
+        settings.smtp_password.replace(" ", "")
+        if "gmail" in settings.smtp_host.lower() and settings.smtp_password
+        else settings.smtp_password
+    )
+    if settings.smtp_port == 465:
+        with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=timeout) as server:
+            if settings.smtp_user and password:
+                server.login(settings.smtp_user, password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=timeout) as server:
+            if settings.smtp_use_tls:
+                server.starttls()
+            if settings.smtp_user and password:
+                server.login(settings.smtp_user, password)
+            server.send_message(msg)
     return True
 
 
