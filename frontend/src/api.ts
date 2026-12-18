@@ -6,17 +6,19 @@ export const isStaticDemoMode: boolean =
   import.meta.env.VITE_GITHUB_PAGES === "true" ||
   (typeof window !== "undefined" && window.location.hostname.endsWith("github.io"));
 
-export function assetUrl(path: string): string {
-  if (!path) return path;
-  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
-    return path;
+export function assetUrl(rawPath: string): string {
+  if (!rawPath) return rawPath;
+  if (rawPath.startsWith("http://") || rawPath.startsWith("https://") || rawPath.startsWith("data:")) {
+    return rawPath;
   }
   const base = import.meta.env.BASE_URL || "/";
   const cleanBase = base.endsWith("/") ? base : `${base}/`;
-  if (cleanBase !== "/" && path.startsWith(cleanBase)) {
-    return path;
+  let cleanPath = rawPath;
+  // Normalize against any already-applied base path so we never double-prefix
+  while (cleanBase !== "/" && cleanPath.startsWith(cleanBase)) {
+    cleanPath = cleanPath.slice(cleanBase.length);
   }
-  const cleanPath = path.startsWith("/") ? path.slice(1) : path;
+  cleanPath = cleanPath.startsWith("/") ? cleanPath.slice(1) : cleanPath;
   return `${cleanBase}${cleanPath}`;
 }
 

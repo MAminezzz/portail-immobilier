@@ -27,7 +27,7 @@ const PRICE_RANGE_LABELS: Record<string, string> = {
 
 export const SearchPage: React.FC = () => {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const buildFiltersFromParams = useCallback(
     (): SearchFilters => ({
@@ -107,6 +107,7 @@ export const SearchPage: React.FC = () => {
   };
 
   const resetFilters = () => {
+    setSearchParams({});
     setFilters({ sort_by: "relevance", page: 1, page_size: 18 });
   };
 

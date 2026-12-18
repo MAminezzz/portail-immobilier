@@ -237,6 +237,11 @@ export const PropertyDetailPage: React.FC = () => {
           <img
             src={assetUrl(gallery[activePhoto])}
             alt={`${prop.title} — vue ${activePhoto + 1}`}
+            onError={(e) => {
+              const img = e.currentTarget;
+              const fb = assetUrl("/images/hero-villa-anfa.jpg");
+              if (!img.src.endsWith("/images/hero-villa-anfa.jpg")) img.src = fb;
+            }}
             className="w-full h-full object-cover transition-transform duration-500"
           />
           {gallery.length > 1 && (
@@ -274,7 +279,16 @@ export const PropertyDetailPage: React.FC = () => {
                 activePhoto === idx ? "border-gold-500" : "border-transparent opacity-85 hover:opacity-100"
               }`}
             >
-              <img src={assetUrl(src)} alt={`${prop.title} miniature ${idx + 1}`} className="w-full h-full object-cover" />
+              <img
+                src={assetUrl(src)}
+                alt={`${prop.title} miniature ${idx + 1}`}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  const fb = assetUrl("/images/gal-salon-luxe.jpg");
+                  if (!img.src.endsWith("/images/gal-salon-luxe.jpg")) img.src = fb;
+                }}
+                className="w-full h-full object-cover"
+              />
             </button>
           ))}
         </div>

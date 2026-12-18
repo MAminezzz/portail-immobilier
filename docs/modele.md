@@ -39,7 +39,32 @@ erDiagram
 
 ---
 
-## 3. Modèle Logique de Données (MLD)
+## 3. Modèle Logique de Données (MLD) & Correspondance MCD (12 entités) ↔ PostgreSQL (15 tables)
+
+### Pourquoi pgAdmin affiche 15 tables pour 12 entités dans le MCD Mocodo ?
+- **12 tables métier** issues directement des 12 entités du MCD ([`docs/mcd_mocodo.txt`](mcd_mocodo.txt)).
+- **+ 1 table d'association N–N (`favorites`)** : dans la méthode Merise, l'association `FAVORIS (0N UTILISATEUR, 0N BIEN)` devient obligatoirement une table de jointure au passage MCD → MLD.
+- **+ 2 tables techniques créées automatiquement par les outils** (absentes du MCD conceptuel car elles ne représentent pas des données métier) : `alembic_version` (suivi des migrations Alembic) et `spatial_ref_sys` (catalogue des projections GPS créé par l'extension PostGIS).
+
+| Entité / Association MCD (Français) | Table PostgreSQL (Anglais) | Origine |
+|---|---|---|
+| `AGENCE` | `agencies` | Entité MCD (1/12) |
+| `AGENT` | `agents` | Entité MCD (2/12) |
+| `UTILISATEUR` | `users` | Entité MCD (3/12) |
+| `PROPRIETAIRE` | `owners` | Entité MCD (4/12) |
+| `QUARTIER` | `neighborhoods` | Entité MCD (5/12) |
+| `BIEN` | `properties` | Entité MCD (6/12) |
+| `VISITE` | `visits` | Entité MCD (7/12) |
+| `TRANSACTION` | `transactions` | Entité MCD (8/12) |
+| `RECHERCHE_SAUVEGARDEE` | `saved_searches` | Entité MCD (9/12) |
+| `ALERTE` | `alerts` | Entité MCD (10/12) |
+| `OUTBOX_EVENT` | `outbox_events` | Entité MCD (11/12) |
+| `SYNC_DEAD_LETTER` | `sync_dead_letters` | Entité MCD (12/12) |
+| `FAVORIS` *(association `0N — 0N`)* | `favorites` | Association MCD (13/15) |
+| — | `alembic_version` | Technique Alembic (14/15) |
+| — | `spatial_ref_sys` | Technique PostGIS (15/15) |
+
+### Détail des colonnes du MLD
 
 - **agencies** (`id` UUID PK, `name`, `city`, `address`, `phone`, `email` UNIQUE, `created_at`)
 - **users** (`id` UUID PK, `email` UNIQUE, `password_hash`, `full_name`, `phone`, `role` IN `('client','agent','admin')`, `is_active`, `created_at`)
