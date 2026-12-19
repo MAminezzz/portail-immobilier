@@ -1,15 +1,29 @@
 import re
 import unicodedata
+import uuid
+from datetime import datetime, timezone
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
-from app.auth import get_current_user_optional
+from app.auth import get_current_user
 from app.db import get_db
 from app.es_client import get_es_client
-from app.models import Alert, ClientNotification, Favorite, Neighborhood, Property, SavedSearch, User, Visit
+from app.models import (
+    Agent,
+    Alert,
+    AssistantConversation,
+    ClientNotification,
+    Favorite,
+    Neighborhood,
+    Property,
+    SavedSearch,
+    User,
+    Visit,
+)
 from app.services.search_service import get_price_per_m2_analytics, search_properties
 
 router = APIRouter(prefix="/api/assistant", tags=["Assistant Virtuel"])
@@ -17,6 +31,7 @@ router = APIRouter(prefix="/api/assistant", tags=["Assistant Virtuel"])
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=1000)
+    conversation_id: str | None = None
 
 
 def _norm(s: str) -> str:
@@ -131,25 +146,61 @@ def _build_search_link(criteria: dict[str, Any]) -> str:
     return f"/recherche?{qs}" if qs else "/recherche"
 
 
-@router.post("/chat")
-def chat_with_assistant(
-    payload: ChatRequest,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User | None, Depends(get_current_user_optional)],
-):
-    raw = payload.message.strip()
+def _welcome_message(user: User) -> dict[str, Any]:
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "id": f"m-welcome-{uuid.uuid4().hex[:8]}",
+        "role": "assistant",
+        "text": (
+            f"Bonjour **{user.full_name}** ! Je suis **AtlasBot**, votre conseiller virtuel privé sur AtlasImmo.\n\n"
+            "Cet espace est strictement personnel et rattaché à votre compte : vos questions, recherches, "
+            "visites et l'historique complet de vos discussions restent privés."
+        ),
+        "actions": [
+            {"label": "Explorer la carte", "to": "/recherche"},
+            {"label": "Prix au m²", "to": "/dashboard"},
+        ],
+        "properties": [],
+        "createdAt": now,
+    }
+
+
+def _serialize_conversation(conv: AssistantConversation) -> dict[str, Any]:
+    return {
+        "id": str(conv.id),
+        "title": conv.title,
+        "updatedAt": conv.updated_at.isoformat() if conv.updated_at else datetime.now(timezone.utc).isoformat(),
+        "messages": conv.messages or [],
+    }
+
+
+def _get_owned_conversation(db: Session, conversation_id: str, user: User) -> AssistantConversation:
+    try:
+        cid = uuid.UUID(str(conversation_id))
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation introuvable.")
+    conv = db.query(AssistantConversation).filter(AssistantConversation.id == cid).first()
+    if conv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation introuvable.")
+    if conv.user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Accès refusé : cette conversation appartient à un autre utilisateur.",
+        )
+    return conv
+
+
+def _build_assistant_reply(raw: str, db: Session, user: User) -> dict[str, Any]:
     n = _norm(raw)
-    actions: list[dict[str, str]] = []
     properties_preview: list[dict[str, Any]] = []
 
     # 1. Greetings & identity
-    if re.fullmatch(r"(bonjour|salut|bonsoir|hello|hi|coucou|salam|ça va|ca va)[!.\s?]*", n):
-        name_part = f" {user.full_name}" if user else ""
+    if re.fullmatch(r"(bonjour|salut|bonsoir|hello|hi|coucou|salam|ca va)[!.\s?]*", n):
         return {
             "reply": (
-                f"Bonjour{name_part} ! Je suis **AtlasBot**, votre conseiller virtuel connecté en temps réel à AtlasImmo.\n\n"
+                f"Bonjour **{user.full_name}** ! Je suis **AtlasBot**, votre conseiller virtuel privé connecté en temps réel à AtlasImmo.\n\n"
                 "Je peux vous aider sur tout : rechercher un bien précis parmi les 30 000 annonces, comparer les prix au m² par quartier, "
-                "suivre vos visites ou alertes, ou répondre à vos questions immobilières au Maroc."
+                "suivre vos visites ou alertes personnelles, ou répondre à vos questions immobilières au Maroc."
             ),
             "actions": [
                 {"label": "Explorer les biens", "to": "/recherche"},
@@ -160,25 +211,21 @@ def chat_with_assistant(
             "intent": "greeting",
         }
 
-    # 2. User account: visits, alerts, favorites
+    # 2. User account: visits (strictly scoped to current user)
     if re.search(r"\b(visite|visites|rendez-vous|rdv|creneau)\b", n):
-        if not user:
-            return {
-                "reply": (
-                    "Pour consulter vos rendez-vous ou réserver une visite sans double réservation, connectez-vous à votre espace.\n"
-                    "Vous recevez un e-mail dès que votre demande est enregistrée, puis confirmée ou annulée par le conseiller."
-                ),
-                "actions": [{"label": "Se connecter", "to": "/connexion"}],
-                "properties": [],
-                "intent": "visits_guest",
-            }
-        q_v = db.query(Visit).filter(Visit.client_id == user.id) if user.role == "client" else db.query(Visit)
+        if user.role == "client":
+            q_v = db.query(Visit).filter(Visit.client_id == user.id)
+        elif user.role == "agent":
+            ag = db.query(Agent).filter(Agent.user_id == user.id).first()
+            q_v = db.query(Visit).filter(Visit.agent_id == ag.id) if ag else db.query(Visit).filter(Visit.client_id == user.id)
+        else:
+            q_v = db.query(Visit)
         visits = q_v.order_by(Visit.scheduled_start.desc()).all()
         confirmed = sum(1 for v in visits if v.status == "confirmee")
         pending = sum(1 for v in visits if v.status == "planifiee")
         return {
             "reply": (
-                f"Vous avez actuellement **{len(visits)} visite(s)** enregistrée(s) dans votre agenda : "
+                f"Dans votre agenda personnel (**{user.email}**), vous avez actuellement **{len(visits)} visite(s)** enregistrée(s) : "
                 f"**{confirmed} confirmée(s)** et **{pending} en attente de confirmation**.\n\n"
                 "Chaque confirmation ou annulation déclenche immédiatement un e-mail et une notification dans votre interface."
             ),
@@ -188,36 +235,26 @@ def chat_with_assistant(
         }
 
     if re.search(r"\b(alerte|alertes|notification|notifications|sauvegarde|percolator|email|mail)\b", n):
-        if user:
-            searches_count = db.query(SavedSearch).filter(SavedSearch.user_id == user.id).count()
-            unread_alerts = db.query(Alert).filter(Alert.user_id == user.id, Alert.is_read.is_(False)).count()
-            unread_notifs = (
-                db.query(ClientNotification)
-                .filter(ClientNotification.user_id == user.id, ClientNotification.is_read.is_(False))
-                .count()
-            )
-            fav_count = db.query(Favorite).filter(Favorite.user_id == user.id).count()
-            return {
-                "reply": (
-                    f"Votre espace compte actuellement **{searches_count} recherche(s) sauvegardée(s)**, "
-                    f"**{unread_alerts + unread_notifs} notification(s)/alerte(s) non lue(s)** et **{fav_count} favori(s)**.\n\n"
-                    "Pour créer une nouvelle alerte : filtrez sur **Explorer** (ville, budget, rayon ou polygone) puis cliquez sur **« Créer une alerte »**."
-                ),
-                "actions": [
-                    {"label": "Voir mes alertes & favoris", "to": "/favoris-alertes"},
-                    {"label": "Créer une alerte sur Explorer", "to": "/recherche"},
-                ],
-                "properties": [],
-                "intent": "alerts_user",
-            }
+        searches_count = db.query(SavedSearch).filter(SavedSearch.user_id == user.id).count()
+        unread_alerts = db.query(Alert).filter(Alert.user_id == user.id, Alert.is_read.is_(False)).count()
+        unread_notifs = (
+            db.query(ClientNotification)
+            .filter(ClientNotification.user_id == user.id, ClientNotification.is_read.is_(False))
+            .count()
+        )
+        fav_count = db.query(Favorite).filter(Favorite.user_id == user.id).count()
         return {
             "reply": (
-                "Les **Alertes AtlasImmo** utilisent le moteur Percolator : dès qu'un conseiller publie une nouvelle annonce "
-                "qui correspond à votre recherche sauvegardée, vous recevez une notification dans le portail et un e-mail automatique."
+                f"Votre espace privé (**{user.email}**) compte actuellement **{searches_count} recherche(s) sauvegardée(s)**, "
+                f"**{unread_alerts + unread_notifs} notification(s)/alerte(s) non lue(s)** et **{fav_count} favori(s)**.\n\n"
+                "Pour créer une nouvelle alerte : filtrez sur **Explorer** (ville, budget, rayon ou polygone) puis cliquez sur **« Créer une alerte »**."
             ),
-            "actions": [{"label": "Se connecter / S'inscrire", "to": "/connexion"}],
+            "actions": [
+                {"label": "Voir mes alertes & favoris", "to": "/favoris-alertes"},
+                {"label": "Créer une alerte sur Explorer", "to": "/recherche"},
+            ],
             "properties": [],
-            "intent": "alerts_guest",
+            "intent": "alerts_user",
         }
 
     # 3. Price per m2 / market analytics
@@ -254,7 +291,6 @@ def chat_with_assistant(
                 "intent": "analytics",
             }
         except Exception:
-            # Fallback to PostgreSQL if Elasticsearch is still warming up
             from sqlalchemy import func
 
             q_vente = db.query(func.avg(Property.price_per_m2), func.count(Property.id)).filter(
@@ -285,7 +321,7 @@ def chat_with_assistant(
         return {
             "reply": (
                 "AtlasImmo combine **PostgreSQL + PostGIS** (transactions ACID, agences, agents, propriétaires, visites sans double créneau via GiST, "
-                "polygones quartiers, table Outbox) et **Elasticsearch** (recherche floue en français, facettes dynamiques, rayon/polygone, prix au m² et Percolator).\n\n"
+                "polygones quartiers, table Outbox, historique privé du chatbot) et **Elasticsearch** (recherche floue en français, facettes dynamiques, rayon/polygone, prix au m² et Percolator).\n\n"
                 "Les deux moteurs partagent exactement les mêmes **UUID** et restent synchronisés automatiquement."
             ),
             "actions": [
@@ -311,7 +347,6 @@ def chat_with_assistant(
             total = res.get("total", 0)
             items = res.get("items", [])
             if total == 0 and criteria.get("q"):
-                # Retry cleanly without strict q if user typed conversational filler
                 res = search_properties(es, criteria={}, page=1, page_size=3, sort_by="newest")
                 total = res.get("total", 0)
                 items = res.get("items", [])
@@ -341,7 +376,6 @@ def chat_with_assistant(
                 "intent": "property_search",
             }
         except Exception:
-            # Fallback to PostgreSQL if Elasticsearch is still warming up
             pg_q = db.query(Property).filter(Property.status == "disponible")
             if criteria.get("city"):
                 pg_q = pg_q.filter(Property.city == criteria["city"])
@@ -399,20 +433,20 @@ def chat_with_assistant(
 
     if re.search(r"\b(merci|parfait|top|genial|super|bravo|ok)\b", n):
         return {
-            "reply": "Avec grand plaisir ! Je reste disponible à tout moment dans cette fenêtre si vous souhaitez chercher un bien, vérifier une visite ou activer une alerte.",
+            "reply": f"Avec grand plaisir **{user.full_name}** ! Votre espace privé reste disponible à tout moment pour vos recherches, visites ou alertes.",
             "actions": [{"label": "Explorer le catalogue", "to": "/recherche"}],
             "properties": [],
             "intent": "courtesy",
         }
 
-    if re.search(r"\b(aide|help|comment|quoi|faire|utiliser|marche|fonctionne)\b", n):
+    if re.search(r"\b(aide|help|comment|quoi|faire|utiliser|marche|fonctionne|prive|confidentiel)\b", n):
         return {
             "reply": (
-                "Voici tout ce que vous pouvez me demander ou faire sur AtlasImmo :\n"
+                f"Votre espace **AtlasBot** est personnel et isolé pour **{user.email}**. Voici ce que vous pouvez me demander :\n"
                 "1. **Chercher un bien** *(ex. « villa avec piscine à Anfa moins de 12M »)*\n"
                 "2. **Connaître le prix au m²** *(ex. « prix m² à Marrakech »)*\n"
-                "3. **Suivre vos visites & alertes** *(ex. « où en sont mes visites ? »)*\n"
-                "4. **Utiliser la carte** : mode *Autour d'ici* (rayon GPS) ou *Polygone* tracé à la main."
+                "3. **Suivre vos visites & alertes privées** *(ex. « où en sont mes visites ? »)*\n"
+                "4. **Retrouver votre historique privé** dans l'onglet **Historique** (aucun autre utilisateur n'y a accès)."
             ),
             "actions": [
                 {"label": "Ouvrir la recherche carte", "to": "/recherche"},
@@ -422,7 +456,6 @@ def chat_with_assistant(
             "intent": "help",
         }
 
-    # Universal intelligent fallback: show top suggestions + helpful response for ANY message
     total_avail = db.query(Property).filter(Property.status == "disponible").count()
     return {
         "reply": (
@@ -437,4 +470,118 @@ def chat_with_assistant(
         ],
         "properties": [],
         "intent": "general",
+    }
+
+
+@router.get("/conversations")
+def list_private_conversations(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    rows = (
+        db.query(AssistantConversation)
+        .filter(AssistantConversation.user_id == user.id)
+        .order_by(AssistantConversation.updated_at.desc())
+        .limit(30)
+        .all()
+    )
+    return {
+        "user_id": str(user.id),
+        "items": [_serialize_conversation(r) for r in rows],
+    }
+
+
+@router.post("/conversations", status_code=status.HTTP_201_CREATED)
+def create_private_conversation(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    conv = AssistantConversation(
+        user_id=user.id,
+        title="Nouvelle discussion",
+        messages=[_welcome_message(user)],
+    )
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+    return _serialize_conversation(conv)
+
+
+@router.get("/conversations/{conversation_id}")
+def get_private_conversation(
+    conversation_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    conv = _get_owned_conversation(db, conversation_id, user)
+    return _serialize_conversation(conv)
+
+
+@router.delete("/conversations/{conversation_id}")
+def delete_private_conversation(
+    conversation_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    conv = _get_owned_conversation(db, conversation_id, user)
+    db.delete(conv)
+    db.commit()
+    return {"deleted": True, "id": conversation_id}
+
+
+@router.post("/chat")
+def chat_with_assistant(
+    payload: ChatRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    raw = payload.message.strip()
+    if payload.conversation_id:
+        conv = _get_owned_conversation(db, payload.conversation_id, user)
+    else:
+        conv = AssistantConversation(
+            user_id=user.id,
+            title="Nouvelle discussion",
+            messages=[_welcome_message(user)],
+        )
+        db.add(conv)
+        db.flush()
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    existing_msgs = list(conv.messages or [])
+    has_user_msg = any(m.get("role") == "user" for m in existing_msgs)
+
+    user_msg = {
+        "id": f"u-{uuid.uuid4().hex[:8]}",
+        "role": "user",
+        "text": raw,
+        "createdAt": now_iso,
+    }
+    response_data = _build_assistant_reply(raw, db, user)
+    bot_now = datetime.now(timezone.utc).isoformat()
+    bot_msg = {
+        "id": f"b-{uuid.uuid4().hex[:8]}",
+        "role": "assistant",
+        "text": response_data["reply"],
+        "actions": response_data.get("actions", []),
+        "properties": response_data.get("properties", []),
+        "createdAt": bot_now,
+    }
+
+    conv.messages = [*existing_msgs, user_msg, bot_msg]
+    if not has_user_msg:
+        conv.title = raw[:44] + ("…" if len(raw) > 44 else "")
+    conv.updated_at = datetime.now(timezone.utc)
+    flag_modified(conv, "messages")
+    db.commit()
+    db.refresh(conv)
+
+    return {
+        "conversation_id": str(conv.id),
+        "title": conv.title,
+        "updatedAt": conv.updated_at.isoformat() if conv.updated_at else bot_now,
+        "reply": response_data["reply"],
+        "actions": response_data.get("actions", []),
+        "properties": response_data.get("properties", []),
+        "intent": response_data.get("intent", "general"),
     }

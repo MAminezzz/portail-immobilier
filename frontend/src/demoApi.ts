@@ -1623,161 +1623,267 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
     } as T;
   }
 
-  // ASSISTANT VIRTUEL
-  if (path === "/api/assistant/chat" && method === "POST") {
-    const raw = String(body.message || "").trim();
-    const n = normStr(raw);
-
-    if (/^(bonjour|salut|bonsoir|hello|hi|coucou|salam|ca va)[!.\s?]*$/i.test(n)) {
+  // ASSISTANT VIRTUEL PRIVÉ PAR UTILISATEUR
+  if (path.startsWith("/api/assistant/")) {
+    if (!user) {
+      throw new Error("Accès privé requis : veuillez vous connecter pour accéder à votre assistant AtlasBot.");
+    }
+    const convStorageKey = `atlasimmo_demo_assistant_v1_${user.email.toLowerCase()}`;
+    type DemoBotMsg = {
+      id: string;
+      role: "user" | "assistant";
+      text: string;
+      actions?: { label: string; to: string }[];
+      properties?: unknown[];
+      createdAt: string;
+    };
+    type DemoBotSession = {
+      id: string;
+      title: string;
+      updatedAt: string;
+      messages: DemoBotMsg[];
+    };
+    const makeWelcome = (): DemoBotSession => {
+      const now = new Date().toISOString();
       return {
-        reply: `Bonjour${user ? ` ${user.full_name}` : ""} ! Je suis **AtlasBot**, votre conseiller virtuel connecté à AtlasImmo.\n\nJe peux rechercher parmi les 30 000 biens, comparer les prix au m², suivre vos visites ou vos alertes, et répondre à toutes vos questions.`,
-        actions: [
-          { label: "Explorer les biens", to: "/recherche" },
-          { label: "Prix au m²", to: "/dashboard" },
-          { label: "Mes visites", to: "/visites" },
+        id: `conv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: "Nouvelle discussion",
+        updatedAt: now,
+        messages: [
+          {
+            id: `m-welcome-${Date.now()}`,
+            role: "assistant",
+            text: `Bonjour **${user.full_name}** ! Je suis **AtlasBot**, votre conseiller virtuel privé sur AtlasImmo.\n\nCet espace est strictement personnel et rattaché à votre compte (${user.email}) : vos questions et l'historique complet de vos discussions restent privés.`,
+            actions: [
+              { label: "Explorer la carte", to: "/recherche" },
+              { label: "Prix au m²", to: "/dashboard" },
+            ],
+            properties: [],
+            createdAt: now,
+          },
         ],
-        properties: [],
-        intent: "greeting",
-      } as T;
-    }
-
-    if (/\b(visite|visites|rendez-vous|rdv|creneau)\b/.test(n)) {
-      if (!user) {
-        return {
-          reply: "Connectez-vous pour consulter vos visites et réserver un créneau exclusif sans double réservation.",
-          actions: [{ label: "Se connecter", to: "/connexion" }],
-          properties: [],
-          intent: "visits_guest",
-        } as T;
-      }
-      const confirmed = state.visits.filter((v) => v.status === "confirmee").length;
-      const pending = state.visits.filter((v) => v.status === "planifiee").length;
-      return {
-        reply: `Vous avez **${state.visits.length} visite(s)** dans votre agenda : **${confirmed} confirmée(s)** et **${pending} en attente**.`,
-        actions: [{ label: "Ouvrir mon agenda", to: "/visites" }],
-        properties: [],
-        intent: "visits_user",
-      } as T;
-    }
-
-    if (/\b(alerte|alertes|notification|notifications|sauvegarde|percolator|email|mail)\b/.test(n)) {
-      const unreadCount =
-        state.alerts.filter((a) => !a.is_read).length +
-        (state.notifications || []).filter((notif) => !notif.is_read).length;
-      return {
-        reply: `Vous avez **${state.savedSearches.length} recherche(s) sauvegardée(s)**, **${unreadCount} notification(s)/alerte(s) non lue(s)** et **${state.favorites.length} favori(s)**.`,
-        actions: [
-          { label: "Voir mes alertes", to: "/favoris-alertes" },
-          { label: "Créer une alerte", to: "/recherche" },
-        ],
-        properties: [],
-        intent: "alerts_user",
-      } as T;
-    }
-
-    const cityList = ["Casablanca", "Rabat", "Marrakech", "Tanger", "Agadir", "Fès", "Meknès", "Tétouan"];
-    let matchedCity: string | undefined;
-    for (const c of cityList) {
-      if (n.includes(normStr(c)) || (c === "Casablanca" && /\bcasa\b/.test(n))) {
-        matchedCity = c;
-        break;
-      }
-    }
-    let matchedNb: string | undefined;
-    for (const nb of NEIGHBORHOOD_SPECS) {
-      if (n.includes(normStr(nb.name))) {
-        matchedNb = nb.name;
-        matchedCity = nb.city;
-        break;
-      }
-    }
-
-    if (/(prix.*m2|m2|moyen|statistique|marche|tendance)/.test(n)) {
-      const an = buildAnalytics30k(matchedCity || null);
-      return {
-        reply: `Voici les prix moyens au m² ${matchedCity ? `à **${matchedCity}**` : "au **Maroc (8 villes)**"} :\n- **Vente :** ${an.vente.avg_price_m2.toLocaleString("fr-MA")} MAD/m² (${an.vente.total.toLocaleString("fr-MA")} biens)\n- **Location :** ${an.location.avg_price_m2.toLocaleString("fr-MA")} MAD/m²/mois (${an.location.total.toLocaleString("fr-MA")} biens)`,
-        actions: [{ label: "Tableau des prix au m²", to: "/dashboard" }],
-        properties: [],
-        intent: "analytics",
-      } as T;
-    }
-
-    if (/\b(postgres|postgis|elasticsearch|architecture|outbox|percolator|base|sql|nosql|tp)\b/.test(n)) {
-      return {
-        reply:
-          "AtlasImmo associe **PostgreSQL + PostGIS** (transactions ACID, agences, visites sans chevauchement GiST, Outbox) et **Elasticsearch** (recherche floue, facettes, rayon/polygone, prix au m² et Percolator).",
-        actions: [
-          { label: "Voir l'Architecture", to: "/architecture" },
-          { label: "Supervision", to: "/supervision" },
-        ],
-        properties: [],
-        intent: "architecture",
-      } as T;
-    }
-
-    const crit: SearchFilters = {};
-    if (matchedCity) crit.city = matchedCity;
-    if (matchedNb) crit.neighborhood = matchedNb;
-    if (/\b(louer|location|loyer)\b/.test(n)) crit.transaction_type = "location";
-    else if (/\b(acheter|achat|vente|vendre)\b/.test(n)) crit.transaction_type = "vente";
-    for (const pt of ["appartement", "villa", "riad", "duplex", "studio", "bureau", "terrain"]) {
-      if (n.includes(pt)) {
-        crit.property_type = pt;
-        break;
-      }
-    }
-    if (/\bpiscine\b/.test(n)) crit.has_pool = true;
-    const mMill = n.match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|millions?)/);
-    if (mMill) crit.max_price = Number(mMill[1].replace(",", ".")) * 1_000_000;
-
-    const searchIntent =
-      Object.keys(crit).length > 0 ||
-      /\b(cherche|trouve|biens?|maison|logement|combien|disponible|annonce)\b/.test(n);
-
-    if (searchIntent) {
-      const { list } = ensure30kRecords();
-      const hits: PropertyItem[] = [];
-      let count = 0;
-      for (let i = 0; i < list.length; i++) {
-        if (matchesCompact(list[i], crit, [])) {
-          count++;
-          if (hits.length < 3) hits.push(hydrateCompact(list[i]));
+      };
+    };
+    const readUserSessions = (): DemoBotSession[] => {
+      try {
+        const rawStore = localStorage.getItem(convStorageKey);
+        if (rawStore) {
+          const parsed = JSON.parse(rawStore) as DemoBotSession[];
+          if (Array.isArray(parsed)) return parsed;
         }
+      } catch {
+        // ignore invalid storage
       }
-      const qs = new URLSearchParams();
-      if (crit.city) qs.set("city", crit.city);
-      if (crit.neighborhood) qs.set("neighborhood", crit.neighborhood);
-      if (crit.transaction_type) qs.set("transaction_type", crit.transaction_type);
-      if (crit.property_type) qs.set("property_type", crit.property_type);
-      if (crit.max_price) qs.set("max_price", String(crit.max_price));
-      if (crit.has_pool) qs.set("has_pool", "true");
-      const targetUrl = qs.toString() ? `/recherche?${qs.toString()}` : "/recherche";
+      return [];
+    };
+    const writeUserSessions = (list: DemoBotSession[]) => {
+      localStorage.setItem(convStorageKey, JSON.stringify(list.slice(0, 30)));
+    };
+
+    if (path === "/api/assistant/conversations" && method === "GET") {
+      return { user_id: user.id, items: readUserSessions() } as T;
+    }
+    if (path === "/api/assistant/conversations" && method === "POST") {
+      const created = makeWelcome();
+      const current = readUserSessions();
+      writeUserSessions([created, ...current]);
+      return created as T;
+    }
+    if (path.startsWith("/api/assistant/conversations/") && method === "DELETE") {
+      const targetId = path.replace("/api/assistant/conversations/", "");
+      const current = readUserSessions();
+      const remaining = current.filter((s) => s.id !== targetId);
+      if (remaining.length === current.length) {
+        throw new Error("Conversation introuvable ou accès refusé.");
+      }
+      writeUserSessions(remaining);
+      return { deleted: true, id: targetId } as T;
+    }
+    if (path === "/api/assistant/chat" && method === "POST") {
+      const raw = String(body.message || "").trim();
+      const n = normStr(raw);
+      const buildReply = () => {
+        if (/^(bonjour|salut|bonsoir|hello|hi|coucou|salam|ca va)[!.\s?]*$/i.test(n)) {
+          return {
+            reply: `Bonjour **${user.full_name}** ! Je suis **AtlasBot**, votre conseiller virtuel privé connecté à AtlasImmo.\n\nJe peux rechercher parmi les 30 000 biens, comparer les prix au m², suivre vos visites ou vos alertes, et répondre à toutes vos questions.`,
+            actions: [
+              { label: "Explorer les biens", to: "/recherche" },
+              { label: "Prix au m²", to: "/dashboard" },
+              { label: "Mes visites", to: "/visites" },
+            ],
+            properties: [],
+            intent: "greeting",
+          };
+        }
+
+        if (/\b(visite|visites|rendez-vous|rdv|creneau)\b/.test(n)) {
+          const confirmed = state.visits.filter((v) => v.status === "confirmee").length;
+          const pending = state.visits.filter((v) => v.status === "planifiee").length;
+          return {
+            reply: `Dans votre agenda personnel (**${user.email}**), vous avez **${state.visits.length} visite(s)** : **${confirmed} confirmée(s)** et **${pending} en attente**.`,
+            actions: [{ label: "Ouvrir mon agenda", to: "/visites" }],
+            properties: [],
+            intent: "visits_user",
+          };
+        }
+
+        if (/\b(alerte|alertes|notification|notifications|sauvegarde|percolator|email|mail)\b/.test(n)) {
+          const unreadCount =
+            state.alerts.filter((a) => !a.is_read).length +
+            (state.notifications || []).filter((notif) => !notif.is_read).length;
+          return {
+            reply: `Votre espace privé (**${user.email}**) compte **${state.savedSearches.length} recherche(s) sauvegardée(s)**, **${unreadCount} notification(s)/alerte(s) non lue(s)** et **${state.favorites.length} favori(s)**.`,
+            actions: [
+              { label: "Voir mes alertes", to: "/favoris-alertes" },
+              { label: "Créer une alerte", to: "/recherche" },
+            ],
+            properties: [],
+            intent: "alerts_user",
+          };
+        }
+
+        const cityList = ["Casablanca", "Rabat", "Marrakech", "Tanger", "Agadir", "Fès", "Meknès", "Tétouan"];
+        let matchedCity: string | undefined;
+        for (const c of cityList) {
+          if (n.includes(normStr(c)) || (c === "Casablanca" && /\bcasa\b/.test(n))) {
+            matchedCity = c;
+            break;
+          }
+        }
+        let matchedNb: string | undefined;
+        for (const nb of NEIGHBORHOOD_SPECS) {
+          if (n.includes(normStr(nb.name))) {
+            matchedNb = nb.name;
+            matchedCity = nb.city;
+            break;
+          }
+        }
+
+        if (/(prix.*m2|m2|moyen|statistique|marche|tendance)/.test(n)) {
+          const an = buildAnalytics30k(matchedCity || null);
+          return {
+            reply: `Voici les prix moyens au m² ${matchedCity ? `à **${matchedCity}**` : "au **Maroc (8 villes)**"} :\n- **Vente :** ${an.vente.avg_price_m2.toLocaleString("fr-MA")} MAD/m² (${an.vente.total.toLocaleString("fr-MA")} biens)\n- **Location :** ${an.location.avg_price_m2.toLocaleString("fr-MA")} MAD/m²/mois (${an.location.total.toLocaleString("fr-MA")} biens)`,
+            actions: [{ label: "Tableau des prix au m²", to: "/dashboard" }],
+            properties: [],
+            intent: "analytics",
+          };
+        }
+
+        if (/\b(postgres|postgis|elasticsearch|architecture|outbox|percolator|base|sql|nosql|tp)\b/.test(n)) {
+          return {
+            reply:
+              "AtlasImmo associe **PostgreSQL + PostGIS** (transactions ACID, agences, visites sans chevauchement GiST, Outbox, conversations privées par utilisateur) et **Elasticsearch** (recherche floue, facettes, rayon/polygone, prix au m² et Percolator).",
+            actions: [
+              { label: "Voir l'Architecture", to: "/architecture" },
+              { label: "Supervision", to: "/supervision" },
+            ],
+            properties: [],
+            intent: "architecture",
+          };
+        }
+
+        const crit: SearchFilters = {};
+        if (matchedCity) crit.city = matchedCity;
+        if (matchedNb) crit.neighborhood = matchedNb;
+        if (/\b(louer|location|loyer)\b/.test(n)) crit.transaction_type = "location";
+        else if (/\b(acheter|achat|vente|vendre)\b/.test(n)) crit.transaction_type = "vente";
+        for (const pt of ["appartement", "villa", "riad", "duplex", "studio", "bureau", "terrain"]) {
+          if (n.includes(pt)) {
+            crit.property_type = pt;
+            break;
+          }
+        }
+        if (/\bpiscine\b/.test(n)) crit.has_pool = true;
+        const mMill = n.match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|millions?)/);
+        if (mMill) crit.max_price = Number(mMill[1].replace(",", ".")) * 1_000_000;
+
+        const searchIntent =
+          Object.keys(crit).length > 0 ||
+          /\b(cherche|trouve|biens?|maison|logement|combien|disponible|annonce)\b/.test(n);
+
+        if (searchIntent) {
+          const { list } = ensure30kRecords();
+          const hits: PropertyItem[] = [];
+          let count = 0;
+          for (let i = 0; i < list.length; i++) {
+            if (matchesCompact(list[i], crit, [])) {
+              count++;
+              if (hits.length < 3) hits.push(hydrateCompact(list[i]));
+            }
+          }
+          const qs = new URLSearchParams();
+          if (crit.city) qs.set("city", crit.city);
+          if (crit.neighborhood) qs.set("neighborhood", crit.neighborhood);
+          if (crit.transaction_type) qs.set("transaction_type", crit.transaction_type);
+          if (crit.property_type) qs.set("property_type", crit.property_type);
+          if (crit.max_price) qs.set("max_price", String(crit.max_price));
+          if (crit.has_pool) qs.set("has_pool", "true");
+          const targetUrl = qs.toString() ? `/recherche?${qs.toString()}` : "/recherche";
+          return {
+            reply: `J'ai trouvé **${count.toLocaleString("fr-MA")} bien(s) disponible(s)** correspondant à votre demande.`,
+            actions: [{ label: `Voir les ${count.toLocaleString("fr-MA")} résultats`, to: targetUrl }],
+            properties: hits.map((h) => ({
+              id: h.id,
+              title: h.title,
+              city: h.city,
+              neighborhood: h.neighborhood,
+              price_mad: h.price_mad,
+              surface_m2: h.surface_m2,
+              transaction_type: h.transaction_type,
+              image: h.images[0],
+            })),
+            intent: "property_search",
+          };
+        }
+
+        return {
+          reply: `J'ai bien reçu votre message : *« ${raw} »*.\n\nVotre espace **AtlasBot** est privé (${user.email}). Posez-moi n'importe quelle question : recherche d'un bien *(ex. villa piscine Marrakech)*, prix au m², visites, alertes ou fonctionnement du portail !`,
+          actions: [
+            { label: "Explorer les biens", to: "/recherche" },
+            { label: "Prix au m²", to: "/dashboard" },
+          ],
+          properties: [],
+          intent: "general",
+        };
+      };
+
+      const sessions = readUserSessions();
+      let target = body.conversation_id ? sessions.find((s) => s.id === body.conversation_id) : undefined;
+      if (body.conversation_id && !target) {
+        throw new Error("Conversation introuvable ou accès refusé.");
+      }
+      if (!target) {
+        target = makeWelcome();
+        sessions.unshift(target);
+      }
+      const resData = buildReply();
+      const nowIso = new Date().toISOString();
+      const hasUser = target.messages.some((m) => m.role === "user");
+      target.messages.push(
+        { id: `u-${Date.now()}`, role: "user", text: raw, createdAt: nowIso },
+        {
+          id: `b-${Date.now() + 1}`,
+          role: "assistant",
+          text: resData.reply,
+          actions: resData.actions,
+          properties: resData.properties,
+          createdAt: nowIso,
+        }
+      );
+      if (!hasUser) {
+        target.title = raw.length > 44 ? `${raw.slice(0, 44)}…` : raw;
+      }
+      target.updatedAt = nowIso;
+      const ordered = [target, ...sessions.filter((s) => s.id !== target!.id)];
+      writeUserSessions(ordered);
+
       return {
-        reply: `J'ai trouvé **${count.toLocaleString("fr-MA")} bien(s) disponible(s)** correspondant à votre demande.`,
-        actions: [{ label: `Voir les ${count.toLocaleString("fr-MA")} résultats`, to: targetUrl }],
-        properties: hits.map((h) => ({
-          id: h.id,
-          title: h.title,
-          city: h.city,
-          neighborhood: h.neighborhood,
-          price_mad: h.price_mad,
-          surface_m2: h.surface_m2,
-          transaction_type: h.transaction_type,
-          image: h.images[0],
-        })),
-        intent: "property_search",
+        conversation_id: target.id,
+        title: target.title,
+        updatedAt: target.updatedAt,
+        ...resData,
       } as T;
     }
-
-    return {
-      reply: `J'ai bien reçu votre message : *« ${raw} »*.\n\nPosez-moi n'importe quelle question : recherche d'un bien *(ex. villa piscine Marrakech)*, prix au m², visites, alertes ou fonctionnement du portail !`,
-      actions: [
-        { label: "Explorer les biens", to: "/recherche" },
-        { label: "Prix au m²", to: "/dashboard" },
-      ],
-      properties: [],
-      intent: "general",
-    } as T;
   }
 
   return {} as T;

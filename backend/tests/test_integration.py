@@ -499,3 +499,77 @@ def test_rbac_roles_and_agent_admin_workflows():
     assert httpx.delete(f"{API_URL}/api/reference/owners/{owner_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30).status_code == 200
     time.sleep(2.0)
 
+
+def test_assistant_private_access_and_conversation_isolation():
+    # 1. Anonymous visitor cannot access assistant endpoints
+    assert httpx.get(f"{API_URL}/api/assistant/conversations", timeout=30).status_code == 401
+    assert httpx.post(f"{API_URL}/api/assistant/chat", json={"message": "Bonjour"}, timeout=30).status_code == 401
+
+    client_token = _login("client@atlasimmo.ma", "AtlasClient2026!")
+    agent_token = _login("agent.casa@atlasimmo.ma", "AtlasAgent2026!")
+
+    # 2. Client creates a private conversation and sends messages
+    chat_resp = httpx.post(
+        f"{API_URL}/api/assistant/chat",
+        headers={"Authorization": f"Bearer {client_token}"},
+        json={"message": "villa piscine Casablanca"},
+        timeout=30,
+    )
+    assert chat_resp.status_code == 200, chat_resp.text
+    chat_data = chat_resp.json()
+    conv_id = chat_data["conversation_id"]
+    assert len(chat_data.get("properties", [])) >= 1
+
+    # 3. Client sees their private conversation in GET /conversations
+    list_c = httpx.get(
+        f"{API_URL}/api/assistant/conversations",
+        headers={"Authorization": f"Bearer {client_token}"},
+        timeout=30,
+    )
+    assert list_c.status_code == 200
+    assert any(c["id"] == conv_id for c in list_c.json()["items"])
+
+    # 4. Another user (agent) does NOT see client's conversation and gets 403 on read/write/delete
+    list_a = httpx.get(
+        f"{API_URL}/api/assistant/conversations",
+        headers={"Authorization": f"Bearer {agent_token}"},
+        timeout=30,
+    )
+    assert list_a.status_code == 200
+    assert not any(c["id"] == conv_id for c in list_a.json()["items"])
+
+    assert (
+        httpx.get(
+            f"{API_URL}/api/assistant/conversations/{conv_id}",
+            headers={"Authorization": f"Bearer {agent_token}"},
+            timeout=30,
+        ).status_code
+        == 403
+    )
+    assert (
+        httpx.post(
+            f"{API_URL}/api/assistant/chat",
+            headers={"Authorization": f"Bearer {agent_token}"},
+            json={"message": "espionnage", "conversation_id": conv_id},
+            timeout=30,
+        ).status_code
+        == 403
+    )
+    assert (
+        httpx.delete(
+            f"{API_URL}/api/assistant/conversations/{conv_id}",
+            headers={"Authorization": f"Bearer {agent_token}"},
+            timeout=30,
+        ).status_code
+        == 403
+    )
+
+    # 5. Owner deletes their own private conversation cleanly
+    del_resp = httpx.delete(
+        f"{API_URL}/api/assistant/conversations/{conv_id}",
+        headers={"Authorization": f"Bearer {client_token}"},
+        timeout=30,
+    )
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+

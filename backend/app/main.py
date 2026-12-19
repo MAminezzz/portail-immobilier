@@ -12,7 +12,7 @@ from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app.es_client import ensure_indices, get_es_client
 from app.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
-from app.models import ClientNotification
+from app.models import AssistantConversation, ClientNotification
 from app.routers import (
     alerts,
     analytics,
@@ -33,7 +33,11 @@ logger = logging.getLogger("atlasimmo.api")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
-        Base.metadata.create_all(bind=engine, tables=[ClientNotification.__table__], checkfirst=True)
+        Base.metadata.create_all(
+            bind=engine,
+            tables=[ClientNotification.__table__, AssistantConversation.__table__],
+            checkfirst=True,
+        )
     except Exception:
         pass
     try:
