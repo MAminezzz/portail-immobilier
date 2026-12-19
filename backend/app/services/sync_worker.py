@@ -120,6 +120,7 @@ def process_outbox_batch(session_factory, es_client) -> int:
             WORKER_STATE["es_connected"] = True
             WORKER_STATE["last_error"] = None
 
+            pending_emails: list[dict[str, Any]] = []
             for ev in events:
                 doc_id = str(ev.aggregate_id)
                 if doc_id in failed_ids:
@@ -127,7 +128,7 @@ def process_outbox_batch(session_factory, es_client) -> int:
                     continue
 
                 if ev.aggregate_type == "property" and ev.event_type == "UPSERT":
-                    _run_percolator_and_alerts(db, es_client, ev.payload, now)
+                    pending_emails.extend(_run_percolator_and_alerts(db, es_client, ev.payload))
 
                 ev.status = "processed"
                 ev.processed_at = now
@@ -136,6 +137,9 @@ def process_outbox_batch(session_factory, es_client) -> int:
 
             WORKER_STATE["last_success_at"] = now.isoformat()
             db.commit()
+
+            if pending_emails:
+                _dispatch_alert_emails(db, pending_emails)
             return len(events)
 
         except Exception as exc:
@@ -175,13 +179,14 @@ def _handle_event_failure(db, ev: OutboxEvent, error_message: str, now: datetime
         WORKER_STATE["retried_total"] += 1
 
 
-def _run_percolator_and_alerts(db, es_client, prop_doc: dict[str, Any], now: datetime) -> None:
+def _run_percolator_and_alerts(db, es_client, prop_doc: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         matches = percolate_property_doc(es_client, prop_doc)
     except Exception as exc:
         logger.warning("Percolate error for property %s: %s", prop_doc.get("id"), exc)
-        return
+        return []
 
+    pending_emails: list[dict[str, Any]] = []
     for m in matches:
         if db.get(SavedSearch, m["saved_search_id"]) is None:
             continue
@@ -206,24 +211,43 @@ def _run_percolator_and_alerts(db, es_client, prop_doc: dict[str, Any], now: dat
         if m["email_alerts"]:
             user = db.get(User, m["user_id"])
             if user is not None:
-                try:
-                    send_alert_email(
-                        to_email=user.email,
-                        user_name=user.full_name,
-                        search_name=m["name"],
-                        property_title=prop_doc["title"],
-                        property_city=prop_doc["city"],
-                        property_neighborhood=prop_doc["neighborhood"],
-                        price_mad=float(prop_doc["price_mad"]),
-                        transaction_type=prop_doc["transaction_type"],
-                        property_id=str(prop_doc["id"]),
-                    )
-                    db.execute(
-                        text("UPDATE alerts SET email_sent_at = :ts WHERE id = :aid"),
-                        {"ts": now, "aid": inserted_id},
-                    )
-                except Exception as mail_exc:
-                    logger.warning("Email send failed for alert %s: %s", inserted_id, mail_exc)
+                pending_emails.append(
+                    {
+                        "alert_id": inserted_id,
+                        "to_email": user.email,
+                        "user_name": user.full_name,
+                        "search_name": m["name"],
+                        "prop_doc": prop_doc,
+                    }
+                )
+    return pending_emails
+
+
+def _dispatch_alert_emails(db, pending_emails: list[dict[str, Any]]) -> None:
+    for item in pending_emails:
+        alert_id = item["alert_id"]
+        prop_doc = item["prop_doc"]
+        try:
+            send_alert_email(
+                to_email=item["to_email"],
+                user_name=item["user_name"],
+                search_name=item["search_name"],
+                property_title=prop_doc["title"],
+                property_city=prop_doc["city"],
+                property_neighborhood=prop_doc["neighborhood"],
+                price_mad=float(prop_doc["price_mad"]),
+                transaction_type=prop_doc["transaction_type"],
+                property_id=str(prop_doc["id"]),
+            )
+            db.execute(
+                text("UPDATE alerts SET email_sent_at = :ts WHERE id = :aid"),
+                {"ts": datetime.now(timezone.utc), "aid": alert_id},
+            )
+            db.commit()
+            logger.info("Sent percolator alert email to %s for property %s", item["to_email"], prop_doc["id"])
+        except Exception as mail_exc:
+            db.rollback()
+            logger.warning("Email send failed for alert %s: %s", alert_id, mail_exc)
 
 
 def main() -> None:

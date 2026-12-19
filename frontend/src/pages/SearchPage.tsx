@@ -25,6 +25,27 @@ const PRICE_RANGE_LABELS: Record<string, string> = {
   "3500000-*": "Plus de 3,5M MAD",
 };
 
+const CITY_COORDS: Record<string, { lat: number; lon: number }> = {
+  Casablanca: { lat: 33.5883, lon: -7.6114 },
+  Rabat: { lat: 33.9985, lon: -6.8495 },
+  Marrakech: { lat: 31.6355, lon: -8.0125 },
+  Tanger: { lat: 35.776, lon: -5.8065 },
+  Agadir: { lat: 30.4025, lon: -9.5915 },
+  "Fès": { lat: 34.0355, lon: -4.9995 },
+  "Meknès": { lat: 33.8935, lon: -5.547 },
+  "Tétouan": { lat: 35.573, lon: -5.368 },
+};
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export const SearchPage: React.FC = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -62,6 +83,8 @@ export const SearchPage: React.FC = () => {
   const [alertName, setAlertName] = useState("");
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
+  const [geoFeedback, setGeoFeedback] = useState<string | null>(null);
+  const [locatingAround, setLocatingAround] = useState(false);
 
   useEffect(() => {
     apiFetch<{ items: NeighborhoodSpec[] }>("/api/reference/neighborhoods")
@@ -107,43 +130,105 @@ export const SearchPage: React.FC = () => {
   };
 
   const resetFilters = () => {
+    setGeoFeedback(null);
     setSearchParams({});
     setFilters({ sort_by: "relevance", page: 1, page_size: 18 });
   };
 
+  const applyCityRadiusCenter = (cityName: string, rKm?: number) => {
+    const nb = neighborhoods.find((n) => n.city === cityName);
+    const coords = nb
+      ? { lat: nb.center_lat, lon: nb.center_lon }
+      : CITY_COORDS[cityName];
+    if (!coords) return;
+    const radiusVal = rKm || filters.radius_km || 5;
+    setGeoFeedback(`Rayon de ${radiusVal} km centré sur ${cityName}. Cliquez sur la carte pour déplacer vers votre quartier exact.`);
+    updateFilter({
+      city: "",
+      neighborhood: "",
+      center_lat: coords.lat,
+      center_lon: coords.lon,
+      radius_km: radiusVal,
+      polygon: undefined,
+      sort_by: "distance",
+    });
+  };
+
   const triggerAroundMeHeader = () => {
     const r = filters.radius_km || 5;
-    if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          updateFilter({
-            center_lat: Number(pos.coords.latitude.toFixed(6)),
-            center_lon: Number(pos.coords.longitude.toFixed(6)),
-            radius_km: r,
-            polygon: undefined,
-            sort_by: "distance",
-          });
-        },
-        () => {
-          updateFilter({
-            center_lat: 33.5883,
-            center_lon: -7.6114,
-            radius_km: r,
-            polygon: undefined,
-            sort_by: "distance",
-          });
-        },
-        { timeout: 4000 }
-      );
-    } else {
-      updateFilter({
-        center_lat: 33.5883,
-        center_lon: -7.6114,
-        radius_km: r,
-        polygon: undefined,
-        sort_by: "distance",
-      });
+    setGeoFeedback(null);
+
+    const fallbackToSelected = (reason: string) => {
+      const nb = filters.neighborhood
+        ? neighborhoods.find((n) => n.name === filters.neighborhood)
+        : filters.city
+          ? neighborhoods.find((n) => n.city === filters.city)
+          : undefined;
+      const cityCoord = filters.city ? CITY_COORDS[filters.city] : undefined;
+      if (nb) {
+        setGeoFeedback(`${reason} Rayon de ${r} km centré sur ${nb.name}, ${nb.city}. Choisissez une autre ville ci-dessous si besoin.`);
+        updateFilter({
+          city: "",
+          neighborhood: "",
+          center_lat: nb.center_lat,
+          center_lon: nb.center_lon,
+          radius_km: r,
+          polygon: undefined,
+          sort_by: "distance",
+        });
+      } else if (cityCoord) {
+        applyCityRadiusCenter(filters.city!, r);
+      } else {
+        setGeoFeedback(`${reason} Sélectionnez votre ville ci-dessous ou cliquez directement sur la carte.`);
+      }
+    };
+
+    if (!("geolocation" in navigator)) {
+      fallbackToSelected("Géolocalisation indisponible sur cet appareil.");
+      return;
     }
+
+    setLocatingAround(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocatingAround(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lon = Number(pos.coords.longitude.toFixed(6));
+
+        let nearest = neighborhoods[0];
+        let minKm = Infinity;
+        for (const n of neighborhoods) {
+          const d = haversineKm(lat, lon, n.center_lat, n.center_lon);
+          if (d < minKm) {
+            minKm = d;
+            nearest = n;
+          }
+        }
+
+        if (nearest && minKm <= 80) {
+          const isApprox = (pos.coords.accuracy || 0) > 1500;
+          setGeoFeedback(
+            `Position détectée près de ${nearest.name}, ${nearest.city} (${isApprox ? "localisation réseau PC — souvent reliée à Casablanca/Rabat" : "GPS"}). Pas votre ville ? Choisissez ci-dessous :`
+          );
+          updateFilter({
+            city: "",
+            neighborhood: "",
+            center_lat: lat,
+            center_lon: lon,
+            radius_km: r,
+            polygon: undefined,
+            sort_by: "distance",
+          });
+        } else {
+          fallbackToSelected("Position détectée hors des 8 villes couvertes.");
+        }
+      },
+      () => {
+        setLocatingAround(false);
+        fallbackToSelected("Autorisation GPS refusée.");
+      },
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 }
+    );
   };
 
   const toggleFavorite = async (id: string) => {
@@ -210,9 +295,10 @@ export const SearchPage: React.FC = () => {
           <button
             type="button"
             onClick={triggerAroundMeHeader}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow transition cursor-pointer"
+            disabled={locatingAround}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow transition cursor-pointer disabled:opacity-60"
           >
-            <LocateFixed className="w-4 h-4" /> Autour d&apos;ici
+            <LocateFixed className="w-4 h-4" /> {locatingAround ? "Localisation..." : "Autour d'ici"}
           </button>
 
           <select
@@ -404,6 +490,27 @@ export const SearchPage: React.FC = () => {
             <RotateCcw className="w-3.5 h-3.5" /> Réinitialiser
           </button>
         </div>
+
+        {geoFeedback && (
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-xs text-navy-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <LocateFixed className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="font-medium">{geoFeedback}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Object.keys(CITY_COORDS).map((cityName) => (
+                <button
+                  key={cityName}
+                  type="button"
+                  onClick={() => applyCityRadiusCenter(cityName)}
+                  className="px-2 py-0.5 rounded-md bg-navy-900 hover:bg-navy-800 text-gold-300 font-semibold text-[11px] transition cursor-pointer"
+                >
+                  {cityName}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Results summary */}
@@ -679,11 +786,20 @@ export const SearchPage: React.FC = () => {
                 updateFilter({ polygon: pts, center_lat: undefined, center_lon: undefined, radius_km: undefined })
               }
               onApplyRadius={(lat: number, lon: number, rKm: number) =>
-                updateFilter({ center_lat: lat, center_lon: lon, radius_km: rKm, polygon: undefined, sort_by: "distance" })
+                updateFilter({
+                  city: "",
+                  neighborhood: "",
+                  center_lat: lat,
+                  center_lon: lon,
+                  radius_km: rKm,
+                  polygon: undefined,
+                  sort_by: "distance",
+                })
               }
-              onClearGeo={() =>
-                updateFilter({ polygon: undefined, center_lat: undefined, center_lon: undefined, radius_km: undefined })
-              }
+              onClearGeo={() => {
+                setGeoFeedback(null);
+                updateFilter({ polygon: undefined, center_lat: undefined, center_lon: undefined, radius_km: undefined });
+              }}
             />
           </div>
         )}

@@ -1623,5 +1623,162 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
     } as T;
   }
 
+  // ASSISTANT VIRTUEL
+  if (path === "/api/assistant/chat" && method === "POST") {
+    const raw = String(body.message || "").trim();
+    const n = normStr(raw);
+
+    if (/^(bonjour|salut|bonsoir|hello|hi|coucou|salam|ca va)[!.\s?]*$/i.test(n)) {
+      return {
+        reply: `Bonjour${user ? ` ${user.full_name}` : ""} ! Je suis **AtlasBot**, votre conseiller virtuel connecté à AtlasImmo.\n\nJe peux rechercher parmi les 30 000 biens, comparer les prix au m², suivre vos visites ou vos alertes, et répondre à toutes vos questions.`,
+        actions: [
+          { label: "Explorer les biens", to: "/recherche" },
+          { label: "Prix au m²", to: "/dashboard" },
+          { label: "Mes visites", to: "/visites" },
+        ],
+        properties: [],
+        intent: "greeting",
+      } as T;
+    }
+
+    if (/\b(visite|visites|rendez-vous|rdv|creneau)\b/.test(n)) {
+      if (!user) {
+        return {
+          reply: "Connectez-vous pour consulter vos visites et réserver un créneau exclusif sans double réservation.",
+          actions: [{ label: "Se connecter", to: "/connexion" }],
+          properties: [],
+          intent: "visits_guest",
+        } as T;
+      }
+      const confirmed = state.visits.filter((v) => v.status === "confirmee").length;
+      const pending = state.visits.filter((v) => v.status === "planifiee").length;
+      return {
+        reply: `Vous avez **${state.visits.length} visite(s)** dans votre agenda : **${confirmed} confirmée(s)** et **${pending} en attente**.`,
+        actions: [{ label: "Ouvrir mon agenda", to: "/visites" }],
+        properties: [],
+        intent: "visits_user",
+      } as T;
+    }
+
+    if (/\b(alerte|alertes|notification|notifications|sauvegarde|percolator|email|mail)\b/.test(n)) {
+      const unreadCount =
+        state.alerts.filter((a) => !a.is_read).length +
+        (state.notifications || []).filter((notif) => !notif.is_read).length;
+      return {
+        reply: `Vous avez **${state.savedSearches.length} recherche(s) sauvegardée(s)**, **${unreadCount} notification(s)/alerte(s) non lue(s)** et **${state.favorites.length} favori(s)**.`,
+        actions: [
+          { label: "Voir mes alertes", to: "/favoris-alertes" },
+          { label: "Créer une alerte", to: "/recherche" },
+        ],
+        properties: [],
+        intent: "alerts_user",
+      } as T;
+    }
+
+    const cityList = ["Casablanca", "Rabat", "Marrakech", "Tanger", "Agadir", "Fès", "Meknès", "Tétouan"];
+    let matchedCity: string | undefined;
+    for (const c of cityList) {
+      if (n.includes(normStr(c)) || (c === "Casablanca" && /\bcasa\b/.test(n))) {
+        matchedCity = c;
+        break;
+      }
+    }
+    let matchedNb: string | undefined;
+    for (const nb of NEIGHBORHOOD_SPECS) {
+      if (n.includes(normStr(nb.name))) {
+        matchedNb = nb.name;
+        matchedCity = nb.city;
+        break;
+      }
+    }
+
+    if (/(prix.*m2|m2|moyen|statistique|marche|tendance)/.test(n)) {
+      const an = buildAnalytics30k(matchedCity || null);
+      return {
+        reply: `Voici les prix moyens au m² ${matchedCity ? `à **${matchedCity}**` : "au **Maroc (8 villes)**"} :\n- **Vente :** ${an.vente.avg_price_m2.toLocaleString("fr-MA")} MAD/m² (${an.vente.total.toLocaleString("fr-MA")} biens)\n- **Location :** ${an.location.avg_price_m2.toLocaleString("fr-MA")} MAD/m²/mois (${an.location.total.toLocaleString("fr-MA")} biens)`,
+        actions: [{ label: "Tableau des prix au m²", to: "/dashboard" }],
+        properties: [],
+        intent: "analytics",
+      } as T;
+    }
+
+    if (/\b(postgres|postgis|elasticsearch|architecture|outbox|percolator|base|sql|nosql|tp)\b/.test(n)) {
+      return {
+        reply:
+          "AtlasImmo associe **PostgreSQL + PostGIS** (transactions ACID, agences, visites sans chevauchement GiST, Outbox) et **Elasticsearch** (recherche floue, facettes, rayon/polygone, prix au m² et Percolator).",
+        actions: [
+          { label: "Voir l'Architecture", to: "/architecture" },
+          { label: "Supervision", to: "/supervision" },
+        ],
+        properties: [],
+        intent: "architecture",
+      } as T;
+    }
+
+    const crit: SearchFilters = {};
+    if (matchedCity) crit.city = matchedCity;
+    if (matchedNb) crit.neighborhood = matchedNb;
+    if (/\b(louer|location|loyer)\b/.test(n)) crit.transaction_type = "location";
+    else if (/\b(acheter|achat|vente|vendre)\b/.test(n)) crit.transaction_type = "vente";
+    for (const pt of ["appartement", "villa", "riad", "duplex", "studio", "bureau", "terrain"]) {
+      if (n.includes(pt)) {
+        crit.property_type = pt;
+        break;
+      }
+    }
+    if (/\bpiscine\b/.test(n)) crit.has_pool = true;
+    const mMill = n.match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|millions?)/);
+    if (mMill) crit.max_price = Number(mMill[1].replace(",", ".")) * 1_000_000;
+
+    const searchIntent =
+      Object.keys(crit).length > 0 ||
+      /\b(cherche|trouve|biens?|maison|logement|combien|disponible|annonce)\b/.test(n);
+
+    if (searchIntent) {
+      const { list } = ensure30kRecords();
+      const hits: PropertyItem[] = [];
+      let count = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (matchesCompact(list[i], crit, [])) {
+          count++;
+          if (hits.length < 3) hits.push(hydrateCompact(list[i]));
+        }
+      }
+      const qs = new URLSearchParams();
+      if (crit.city) qs.set("city", crit.city);
+      if (crit.neighborhood) qs.set("neighborhood", crit.neighborhood);
+      if (crit.transaction_type) qs.set("transaction_type", crit.transaction_type);
+      if (crit.property_type) qs.set("property_type", crit.property_type);
+      if (crit.max_price) qs.set("max_price", String(crit.max_price));
+      if (crit.has_pool) qs.set("has_pool", "true");
+      const targetUrl = qs.toString() ? `/recherche?${qs.toString()}` : "/recherche";
+      return {
+        reply: `J'ai trouvé **${count.toLocaleString("fr-MA")} bien(s) disponible(s)** correspondant à votre demande.`,
+        actions: [{ label: `Voir les ${count.toLocaleString("fr-MA")} résultats`, to: targetUrl }],
+        properties: hits.map((h) => ({
+          id: h.id,
+          title: h.title,
+          city: h.city,
+          neighborhood: h.neighborhood,
+          price_mad: h.price_mad,
+          surface_m2: h.surface_m2,
+          transaction_type: h.transaction_type,
+          image: h.images[0],
+        })),
+        intent: "property_search",
+      } as T;
+    }
+
+    return {
+      reply: `J'ai bien reçu votre message : *« ${raw} »*.\n\nPosez-moi n'importe quelle question : recherche d'un bien *(ex. villa piscine Marrakech)*, prix au m², visites, alertes ou fonctionnement du portail !`,
+      actions: [
+        { label: "Explorer les biens", to: "/recherche" },
+        { label: "Prix au m²", to: "/dashboard" },
+      ],
+      properties: [],
+      intent: "general",
+    } as T;
+  }
+
   return {} as T;
 }

@@ -33,6 +33,34 @@ const CITY_FALLBACK_COORDS: Record<string, GeoPoint> = {
   "Tétouan": { lat: 35.573, lon: -5.368 },
 };
 
+function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function findNearestNeighborhood(
+  lat: number,
+  lon: number,
+  neighborhoods: NeighborhoodSpec[]
+): { nb: NeighborhoodSpec | null; distKm: number } {
+  let best: NeighborhoodSpec | null = null;
+  let minD = Infinity;
+  for (const nb of neighborhoods) {
+    const d = distanceKm(lat, lon, nb.center_lat, nb.center_lon);
+    if (d < minD) {
+      minD = d;
+      best = nb;
+    }
+  }
+  return { nb: best, distKm: minD };
+}
+
 export const SearchMap: React.FC<Props> = ({
   properties,
   mapPoints,
@@ -130,18 +158,38 @@ export const SearchMap: React.FC<Props> = ({
   const handleAroundHere = () => {
     setGeoNotice(null);
     setMode("radius");
-    const fallbackPt =
-      selectedNeighborhood && neighborhoods.find((n) => n.name === selectedNeighborhood)
-        ? {
-            lat: neighborhoods.find((n) => n.name === selectedNeighborhood)!.center_lat,
-            lon: neighborhoods.find((n) => n.name === selectedNeighborhood)!.center_lon,
-          }
-        : (selectedCity && CITY_FALLBACK_COORDS[selectedCity]) || CITY_FALLBACK_COORDS.Casablanca;
+    const selectedNbObj = selectedNeighborhood
+      ? neighborhoods.find((n) => n.name === selectedNeighborhood)
+      : undefined;
+    const selectedCityObj = selectedCity
+      ? neighborhoods.find((n) => n.city === selectedCity) ||
+        (CITY_FALLBACK_COORDS[selectedCity]
+          ? {
+              city: selectedCity,
+              name: selectedCity,
+              center_lat: CITY_FALLBACK_COORDS[selectedCity].lat,
+              center_lon: CITY_FALLBACK_COORDS[selectedCity].lon,
+            }
+          : undefined)
+      : undefined;
+
+    const applyPreferredOrAsk = (reason: string) => {
+      const target = selectedNbObj
+        ? { lat: selectedNbObj.center_lat, lon: selectedNbObj.center_lon, label: `${selectedNbObj.name}, ${selectedNbObj.city}` }
+        : selectedCityObj
+          ? { lat: selectedCityObj.center_lat, lon: selectedCityObj.center_lon, label: selectedCityObj.city }
+          : null;
+      if (target) {
+        setGeoNotice(`${reason} Rayon centré sur ${target.label}. Choisissez une autre ville ci-dessous ou cliquez sur la carte.`);
+        onApplyRadius(target.lat, target.lon, localRadiusKm);
+        mapRef.current?.setView([target.lat, target.lon], 13);
+      } else {
+        setGeoNotice(`${reason} Choisissez votre ville ci-dessous ou cliquez directement sur votre quartier sur la carte.`);
+      }
+    };
 
     if (!("geolocation" in navigator)) {
-      setGeoNotice("Géolocalisation indisponible : centré sur le secteur actif.");
-      onApplyRadius(fallbackPt.lat, fallbackPt.lon, localRadiusKm);
-      mapRef.current?.setView([fallbackPt.lat, fallbackPt.lon], 13);
+      applyPreferredOrAsk("Géolocalisation indisponible sur ce navigateur.");
       return;
     }
 
@@ -151,16 +199,23 @@ export const SearchMap: React.FC<Props> = ({
         setLocating(false);
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lon = Number(pos.coords.longitude.toFixed(6));
-        onApplyRadius(lat, lon, localRadiusKm);
-        mapRef.current?.setView([lat, lon], 13);
+        const { nb, distKm } = findNearestNeighborhood(lat, lon, neighborhoods);
+
+        if (nb && distKm <= 80) {
+          setGeoNotice(
+            `Position détectée près de ${nb.name}, ${nb.city} (${Math.round(pos.coords.accuracy || 0) > 1500 ? "localisation réseau/IP PC" : "GPS"} — si ce n'est pas votre ville, cliquez sur la vôtre ci-dessous ou sur la carte).`
+          );
+          onApplyRadius(lat, lon, localRadiusKm);
+          mapRef.current?.setView([lat, lon], 13);
+        } else {
+          applyPreferredOrAsk("Position détectée hors des villes couvertes.");
+        }
       },
       () => {
         setLocating(false);
-        setGeoNotice("Position GPS refusée : rayon centré sur le secteur affiché (cliquez sur la carte pour déplacer).");
-        onApplyRadius(fallbackPt.lat, fallbackPt.lon, localRadiusKm);
-        mapRef.current?.setView([fallbackPt.lat, fallbackPt.lon], 13);
+        applyPreferredOrAsk("Autorisation GPS refusée ou indisponible.");
       },
-      { enableHighAccuracy: false, timeout: 4500, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 }
     );
   };
 
@@ -348,6 +403,11 @@ export const SearchMap: React.FC<Props> = ({
         fillColor: "#DFB84D",
         fillOpacity: 1,
       }).addTo(layer);
+      const radiusKey = `radius:${radiusCenter.lat.toFixed(4)}:${radiusCenter.lon.toFixed(4)}`;
+      if (radiusKey !== lastFitKeyRef.current) {
+        lastFitKeyRef.current = radiusKey;
+        map.setView([radiusCenter.lat, radiusCenter.lon], localRadiusKm <= 3 ? 14 : localRadiusKm <= 8 ? 13 : 12);
+      }
     }
   }, [neighborhoods, selectedNeighborhood, activePolygon, draftPoints, radiusCenter, localRadiusKm]);
 
@@ -470,12 +530,33 @@ export const SearchMap: React.FC<Props> = ({
       </div>
 
       {(mode !== "browse" || geoNotice) && (
-        <div className="px-3 py-1.5 bg-gold-400/15 text-navy-900 dark:text-gold-200 text-xs border-b border-gold-500/30">
-          {geoNotice
-            ? geoNotice
-            : mode === "polygon"
-              ? `Cliquez sur la carte pour placer au moins 3 sommets (${draftPoints.length} placés), puis cliquez sur « Valider ».`
-              : "Cliquez sur la carte pour placer le centre de recherche puis ajustez le curseur de rayon (1 à 25 km)."}
+        <div className="px-3 py-2 bg-gold-400/15 text-navy-900 dark:text-gold-200 text-xs border-b border-gold-500/30 space-y-2">
+          <div>
+            {geoNotice
+              ? geoNotice
+              : mode === "polygon"
+                ? `Cliquez sur la carte pour placer au moins 3 sommets (${draftPoints.length} placés), puis cliquez sur « Valider ».`
+                : "Cliquez sur la carte pour placer le centre de recherche puis ajustez le curseur de rayon (1 à 25 km)."}
+          </div>
+          {mode === "radius" && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold opacity-80">Recentrer sur votre ville :</span>
+              {Object.entries(CITY_FALLBACK_COORDS).map(([cityName, coords]) => (
+                <button
+                  key={cityName}
+                  type="button"
+                  onClick={() => {
+                    setGeoNotice(`Rayon centré manuellement sur ${cityName} (${localRadiusKm} km). Cliquez sur la carte pour affiner votre quartier.`);
+                    onApplyRadius(coords.lat, coords.lon, localRadiusKm);
+                    mapRef.current?.setView([coords.lat, coords.lon], 13);
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-navy-900/90 hover:bg-navy-900 text-gold-300 text-[11px] font-semibold transition cursor-pointer"
+                >
+                  {cityName}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

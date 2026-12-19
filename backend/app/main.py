@@ -16,6 +16,7 @@ from app.models import ClientNotification
 from app.routers import (
     alerts,
     analytics,
+    assistant,
     auth,
     favorites,
     properties,
@@ -126,6 +127,7 @@ app.include_router(saved_searches.router)
 app.include_router(alerts.router)
 app.include_router(analytics.router)
 app.include_router(supervision.router)
+app.include_router(assistant.router)
 
 
 @app.get("/api/health")

@@ -194,24 +194,27 @@ def test_visit_no_double_booking_and_percolator_alert():
     assert created.status_code == 201, created.text
     new_prop_id = created.json()["id"]
 
-    # Wait up to 10s for sync_worker to process outbox + trigger percolator + send email
-    found_alert = False
-    for _ in range(10):
+    # Wait up to 20s for sync_worker to process outbox + trigger percolator + send email
+    matching_alert = None
+    for _ in range(20):
         alerts = httpx.get(
             f"{API_URL}/api/alerts",
             headers={"Authorization": f"Bearer {client_token}"},
             timeout=30,
         ).json()["items"]
-        if any(a["property_id"] == new_prop_id for a in alerts):
-            found_alert = True
+        candidate = next((a for a in alerts if a["property_id"] == new_prop_id), None)
+        if candidate is not None and candidate.get("email_sent_at") is not None:
+            matching_alert = candidate
             break
         time.sleep(1)
 
-    assert found_alert, "Expected percolator alert in client alerts!"
+    assert matching_alert is not None, "Expected percolator alert with email_sent_at in client alerts!"
 
-    # Verify Mailpit received at least 1 message
-    mp = httpx.get(f"{MAILPIT_URL}/api/v1/messages", timeout=30).json()
-    assert mp.get("total", 0) >= 1
+    # Verify email delivery (via Mailpit when using local Mailpit, or via Alert.email_sent_at when using external SMTP like Gmail)
+    assert matching_alert["email_sent_at"] is not None
+    if os.getenv("SMTP_HOST", "mailpit") == "mailpit":
+        mp = httpx.get(f"{MAILPIT_URL}/api/v1/messages", timeout=30).json()
+        assert mp.get("total", 0) >= 1
 
     # Delete test property and wait for worker outbox DELETE sync
     d = httpx.delete(

@@ -2,6 +2,7 @@ import React from "react";
 import { MotionConfig } from "framer-motion";
 import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { isStaticDemoMode } from "./api";
+import { AtlasAssistant } from "./components/AtlasAssistant";
 import { Footer } from "./components/Footer";
 import { Navbar } from "./components/Navbar";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -104,6 +105,7 @@ export const App: React.FC = () => {
               </Routes>
             </main>
             <Footer />
+            <AtlasAssistant />
           </div>
         </Router>
       </AuthProvider>
