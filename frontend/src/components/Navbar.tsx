@@ -97,8 +97,8 @@ export const Navbar: React.FC = () => {
     <header
       className={`sticky top-0 z-50 transition-all duration-500 ${
         scrolled
-          ? "bg-gradient-to-r from-[#040814]/96 via-[#0C1938]/96 to-[#040814]/96 backdrop-blur-2xl border-b border-gold-400/45 shadow-[0_16px_48px_-12px_rgba(4,9,24,0.88)]"
-          : "bg-gradient-to-r from-[#060C1E]/90 via-[#0F1F44]/86 to-[#060C1E]/90 backdrop-blur-xl border-b border-gold-400/25 shadow-[0_8px_32px_rgba(4,9,24,0.5)]"
+          ? "bg-gradient-to-r from-[#040814]/95 via-[#0C1938]/95 to-[#040814]/95 backdrop-blur-2xl border-b border-gold-400/45 shadow-[0_16px_48px_-12px_rgba(4,9,24,0.88)]"
+          : "bg-gradient-to-r from-[#060C1E]/90 via-[#0F1F44]/90 to-[#060C1E]/90 backdrop-blur-xl border-b border-gold-400/25 shadow-[0_8px_32px_rgba(4,9,24,0.5)]"
       } text-white`}
     >
       {/* Top animated golden filigree line */}

@@ -786,6 +786,7 @@ export const SearchPage: React.FC = () => {
               mapPoints={data?.map_points}
               mapClusters={data?.map_clusters}
               totalResults={data?.total}
+              filters={filters}
               neighborhoods={neighborhoods}
               selectedCity={filters.city}
               selectedNeighborhood={filters.neighborhood}

@@ -107,6 +107,24 @@ def build_es_query_from_criteria(criteria: dict[str, Any], include_unavailable: 
         points = [{"lat": float(p["lat"]), "lon": float(p["lon"])} for p in polygon]
         filters.append({"geo_polygon": {"location": {"points": points}}})
 
+    bbox = criteria.get("bbox")
+    if isinstance(bbox, dict) and all(bbox.get(k) is not None for k in ("north", "south", "east", "west")):
+        north = max(-90.0, min(90.0, float(bbox["north"])))
+        south = max(-90.0, min(90.0, float(bbox["south"])))
+        east = max(-180.0, min(180.0, float(bbox["east"])))
+        west = max(-180.0, min(180.0, float(bbox["west"])))
+        if north > south and east > west:
+            filters.append(
+                {
+                    "geo_bounding_box": {
+                        "location": {
+                            "top_left": {"lat": north, "lon": west},
+                            "bottom_right": {"lat": south, "lon": east},
+                        }
+                    }
+                }
+            )
+
     bool_query: dict[str, Any] = {}
     if must:
         bool_query["must"] = must
@@ -252,7 +270,7 @@ def search_properties(
                 for it in items
             ]
         else:
-            pin_limit = 1200 if total <= 1200 else 300
+            pin_limit = 1200 if total <= 1200 else 600
             map_resp = es.search(
                 index=settings.es_index_properties,
                 body={
@@ -314,6 +332,47 @@ def search_properties(
             "duration_ms": client_ms,
             "query_dsl": body,
         },
+    }
+
+
+def fetch_viewport_map_pins(
+    es: Elasticsearch,
+    criteria: dict[str, Any],
+    limit: int = 2500,
+) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    query = build_es_query_from_criteria(criteria)
+    resp = es.search(
+        index=settings.es_index_properties,
+        body={
+            "size": min(max(limit, 1), 3000),
+            "track_total_hits": True,
+            "query": query,
+            "sort": [{"published_at": "desc"}],
+            "_source": [
+                "id",
+                "title",
+                "city",
+                "neighborhood",
+                "address",
+                "images",
+                "transaction_type",
+                "property_type",
+                "price_mad",
+                "surface_m2",
+                "rooms",
+                "location",
+            ],
+        },
+    )
+    total_obj = resp.get("hits", {}).get("total", {})
+    total = total_obj.get("value", 0) if isinstance(total_obj, dict) else int(total_obj or 0)
+    items = [h["_source"] for h in resp.get("hits", {}).get("hits", [])]
+    return {
+        "total": total,
+        "count": len(items),
+        "items": items,
+        "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
     }
 
 
@@ -411,4 +470,45 @@ def get_price_per_m2_analytics(
             "duration_ms": client_ms,
             "query_dsl": body,
         },
+    }
+
+
+def fetch_viewport_map_pins(
+    es: Elasticsearch,
+    criteria: dict[str, Any],
+    limit: int = 2500,
+) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    query = build_es_query_from_criteria(criteria)
+    resp = es.search(
+        index=settings.es_index_properties,
+        body={
+            "size": min(max(limit, 1), 3000),
+            "track_total_hits": True,
+            "query": query,
+            "sort": [{"published_at": "desc"}],
+            "_source": [
+                "id",
+                "title",
+                "city",
+                "neighborhood",
+                "address",
+                "images",
+                "transaction_type",
+                "property_type",
+                "price_mad",
+                "surface_m2",
+                "rooms",
+                "location",
+            ],
+        },
+    )
+    total_obj = resp.get("hits", {}).get("total", {})
+    total = total_obj.get("value", 0) if isinstance(total_obj, dict) else int(total_obj or 0)
+    items = [h["_source"] for h in resp.get("hits", {}).get("hits", [])]
+    return {
+        "total": total,
+        "count": len(items),
+        "items": items,
+        "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
     }

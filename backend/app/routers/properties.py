@@ -10,9 +10,9 @@ from app.auth import get_agent_for_user, get_current_user, require_roles
 from app.db import get_db
 from app.es_client import get_es_client
 from app.models import Agency, Agent, Neighborhood, Owner, Property, User
-from app.schemas import PropertyCreate, PropertyUpdate, SearchRequest
+from app.schemas import MapPinsRequest, PropertyCreate, PropertyUpdate, SearchRequest
 from app.services.outbox import enqueue_property_event
-from app.services.search_service import search_properties
+from app.services.search_service import fetch_viewport_map_pins, search_properties
 
 router = APIRouter(prefix="/api/properties", tags=["Biens immobiliers"])
 
@@ -102,6 +102,28 @@ def search_post(payload: SearchRequest):
         )
 
 
+@router.post("/map-pins")
+def search_map_pins(payload: MapPinsRequest):
+    es = get_es_client()
+    criteria = payload.model_dump(exclude={"page", "page_size", "sort_by", "north", "south", "east", "west", "limit"})
+    if payload.polygon:
+        criteria["polygon"] = [{"lat": p.lat, "lon": p.lon} for p in payload.polygon]
+    if all(v is not None for v in (payload.north, payload.south, payload.east, payload.west)):
+        criteria["bbox"] = {
+            "north": payload.north,
+            "south": payload.south,
+            "east": payload.east,
+            "west": payload.west,
+        }
+    try:
+        return fetch_viewport_map_pins(es, criteria=criteria, limit=payload.limit)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Moteur Elasticsearch indisponible : {exc}",
+        )
+
+
 @router.get("/search")
 def search_get(
     q: str | None = None,
@@ -139,6 +161,28 @@ def search_get(
     }
     try:
         return search_properties(es, criteria=criteria, page=page, page_size=page_size, sort_by=sort_by)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Moteur Elasticsearch indisponible : {exc}",
+        )
+
+
+@router.post("/map-pins")
+def search_map_pins(payload: MapPinsRequest):
+    es = get_es_client()
+    criteria = payload.model_dump(exclude={"page", "page_size", "sort_by", "north", "south", "east", "west", "limit"})
+    if payload.polygon:
+        criteria["polygon"] = [{"lat": p.lat, "lon": p.lon} for p in payload.polygon]
+    if all(v is not None for v in (payload.north, payload.south, payload.east, payload.west)):
+        criteria["bbox"] = {
+            "north": payload.north,
+            "south": payload.south,
+            "east": payload.east,
+            "west": payload.west,
+        }
+    try:
+        return fetch_viewport_map_pins(es, criteria=criteria, limit=payload.limit)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

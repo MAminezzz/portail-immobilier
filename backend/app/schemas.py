@@ -164,6 +164,14 @@ class SearchRequest(BaseModel):
     page_size: int = Field(default=20, ge=1, le=100)
 
 
+class MapPinsRequest(SearchRequest):
+    north: float | None = None
+    south: float | None = None
+    east: float | None = None
+    west: float | None = None
+    limit: int = Field(default=2500, ge=1, le=3000)
+
+
 class VisitCreate(BaseModel):
     property_id: UUID
     scheduled_start: datetime

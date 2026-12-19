@@ -96,6 +96,17 @@ def test_elasticsearch_fuzzy_geo_facets_and_analytics():
     assert r_poly.status_code == 200
     assert r_poly.json()["total"] > 0
 
+    # Exact viewport pins (e.g. Sidi Maârouf bounding box)
+    r_pins = httpx.post(
+        f"{API_URL}/api/properties/map-pins",
+        json={"north": 33.56, "south": 33.51, "east": -7.60, "west": -7.68, "limit": 1500},
+        timeout=30,
+    )
+    assert r_pins.status_code == 200
+    pins_body = r_pins.json()
+    assert pins_body["count"] > 100
+    assert all("location" in item and "lat" in item["location"] for item in pins_body["items"])
+
     # Separated vente vs location price/m2
     r_analytics = httpx.get(f"{API_URL}/api/analytics/price-per-m2", timeout=30)
     assert r_analytics.status_code == 200

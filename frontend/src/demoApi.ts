@@ -1159,14 +1159,16 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       pageItems.push(item);
     }
 
-    // Build ALL matching map pins when result set <= 1200 so map shows every single property
+    // Build exact map pins (ALL up to 1200, or up to 600 distributed sample pins when > 1200)
     const map_points: PropertyItem[] = [];
-    if (total > 0 && total <= 1200) {
+    if (total > 0) {
       for (const p of matchedExtra) {
         map_points.push(p);
       }
-      for (let i = 0; i < matchedCompact.length && map_points.length < 1200; i++) {
-        const rec = matchedCompact[i];
+      const maxPins = total <= 1200 ? 1200 : 600;
+      const step = matchedCompact.length > maxPins ? matchedCompact.length / maxPins : 1;
+      for (let idx = 0; idx < matchedCompact.length && map_points.length < maxPins; idx += step) {
+        const rec = matchedCompact[Math.floor(idx)];
         let item = hydrateCompact(rec);
         const patch = state.updatedProperties[rec.id];
         if (patch) item = { ...item, ...patch };
@@ -1196,6 +1198,62 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
       },
     };
     return res as T;
+  }
+  if (path === "/api/properties/map-pins" && method === "POST") {
+    const t0 = performance.now();
+    const f = body as SearchFilters & {
+      north?: number;
+      south?: number;
+      east?: number;
+      west?: number;
+      limit?: number;
+    };
+    const tokens = f.q ? normStr(f.q).split(/\s+/).filter(Boolean) : [];
+    const { list } = ensure30kRecords();
+    const deletedSet = new Set(state.deletedPropertyIds);
+    const hasBbox =
+      typeof f.north === "number" &&
+      typeof f.south === "number" &&
+      typeof f.east === "number" &&
+      typeof f.west === "number";
+    const limit = Math.min(Math.max(Number(f.limit || 2500), 1), 3000);
+
+    const inBox = (lat: number, lon: number) =>
+      !hasBbox || (lat <= f.north! && lat >= f.south! && lon <= f.east! && lon >= f.west!);
+
+    const matched: PropertyItem[] = [];
+    for (const p of state.createdProperties) {
+      if (matchesFullProp(p, f, tokens) && inBox(p.location.lat, p.location.lon)) {
+        matched.push(p);
+      }
+    }
+    let totalInBox = matched.length;
+    const compactInBox: CompactRecord[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (deletedSet.has(r.id)) continue;
+      if (state.updatedProperties[r.id]?.status && state.updatedProperties[r.id].status !== "disponible") continue;
+      if (!inBox(r.lat, r.lon)) continue;
+      if (!matchesCompact(r, f, tokens)) continue;
+      totalInBox++;
+      compactInBox.push(r);
+    }
+
+    const step = compactInBox.length > limit ? compactInBox.length / limit : 1;
+    for (let idx = 0; idx < compactInBox.length && matched.length < limit; idx += step) {
+      const rec = compactInBox[Math.floor(idx)];
+      let item = hydrateCompact(rec);
+      const patch = state.updatedProperties[rec.id];
+      if (patch) item = { ...item, ...patch };
+      matched.push(item);
+    }
+
+    return {
+      total: totalInBox,
+      count: matched.length,
+      items: matched,
+      duration_ms: +(performance.now() - t0).toFixed(2),
+    } as T;
   }
 
   if (path === "/api/properties/manage/mine") {
