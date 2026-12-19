@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
-import { BedDouble, ChevronLeft, ChevronRight, Heart, MapPin, Maximize2, Sparkles } from "lucide-react";
+import { BedDouble, ChevronLeft, ChevronRight, Crosshair, Heart, MapPin, Maximize2, Sparkles } from "lucide-react";
 import { assetUrl, formatMad } from "../api";
 import { PropertyItem } from "../types";
 
@@ -9,6 +9,8 @@ interface Props {
   property: PropertyItem;
   isFavorite?: boolean;
   onToggleFavorite?: (id: string) => void;
+  onLocateOnMap?: (property: PropertyItem) => void;
+  isLocated?: boolean;
 }
 
 const LOCAL_GALLERY_BY_TYPE: Record<string, string[]> = {
@@ -21,7 +23,13 @@ const LOCAL_GALLERY_BY_TYPE: Record<string, string[]> = {
   terrain: ["/images/gal-terrasse-piscine.jpg", "/images/gal-villa-facade.jpg", "/images/col-villa-piscine.jpg"],
 };
 
-export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFavorite }) => {
+export const PropertyCard: React.FC<Props> = ({
+  property,
+  isFavorite,
+  onToggleFavorite,
+  onLocateOnMap,
+  isLocated,
+}) => {
   const localPool = LOCAL_GALLERY_BY_TYPE[property.property_type] || LOCAL_GALLERY_BY_TYPE.appartement;
   const rawImages = property.images && property.images.length > 0 ? property.images : localPool;
   const idSeed = property.id
@@ -74,7 +82,11 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
         style={shouldReduceMotion ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}
         whileHover={shouldReduceMotion ? undefined : { y: -4 }}
         transition={{ duration: 0.25 }}
-        className="group h-full rounded-2xl overflow-hidden bg-ivory-50 dark:bg-navy-800/95 border border-ivory-300/90 dark:border-gold-500/20 hover:border-gold-500/70 shadow-[0_10px_28px_-14px_rgba(13,27,54,0.16)] hover:shadow-[0_22px_44px_-15px_rgba(201,154,46,0.34)] transition-shadow duration-300 flex flex-col will-change-transform"
+        className={`group h-full rounded-2xl overflow-hidden bg-ivory-50 dark:bg-navy-800/95 border transition-shadow duration-300 flex flex-col will-change-transform ${
+          isLocated
+            ? "border-gold-500 ring-2 ring-gold-400/60 shadow-[0_22px_44px_-15px_rgba(201,154,46,0.45)]"
+            : "border-ivory-300/90 dark:border-gold-500/20 hover:border-gold-500/70 shadow-[0_10px_28px_-14px_rgba(13,27,54,0.16)] hover:shadow-[0_22px_44px_-15px_rgba(201,154,46,0.34)]"
+        }`}
       >
         <div className="relative h-56 overflow-hidden">
           <Link to={`/biens/${property.id}`} className="block w-full h-full">
@@ -168,21 +180,26 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
                 {property.title}
               </h3>
             </Link>
-            <div className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
+            <div className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300">
               <MapPin className="w-4 h-4 text-gold-500 shrink-0" />
-              <span className="truncate">
+              <span className="truncate font-medium">
                 {property.neighborhood}, {property.city}
               </span>
               {property.distance_km !== undefined && (
-                <span className="ml-auto text-xs font-mono text-gold-600 dark:text-gold-400">
+                <span className="ml-auto text-xs font-mono text-gold-600 dark:text-gold-400 shrink-0">
                   {property.distance_km} km
                 </span>
               )}
             </div>
+            {property.address && (
+              <div className="mt-0.5 pl-5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {property.address}
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-700/70 text-xs text-slate-600 dark:text-slate-300">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-700/70 text-xs text-slate-600 dark:text-slate-300 gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <span className="inline-flex items-center gap-1">
                 <Maximize2 className="w-3.5 h-3.5 text-gold-500" />
                 {property.surface_m2} m²
@@ -198,12 +215,33 @@ export const PropertyCard: React.FC<Props> = ({ property, isFavorite, onToggleFa
                 </span>
               )}
             </div>
-            <Link
-              to={`/biens/${property.id}`}
-              className="font-semibold text-gold-600 dark:text-gold-400 hover:underline"
-            >
-              Détails →
-            </Link>
+            <div className="flex items-center gap-2 shrink-0">
+              {onLocateOnMap && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onLocateOnMap(property);
+                  }}
+                  title="Voir la localisation exacte sur la carte"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                    isLocated
+                      ? "bg-gold-400 text-navy-950"
+                      : "bg-navy-900/10 dark:bg-white/10 hover:bg-gold-500/25 text-navy-900 dark:text-gold-300"
+                  }`}
+                >
+                  <Crosshair className="w-3 h-3" />
+                  Localiser
+                </button>
+              )}
+              <Link
+                to={`/biens/${property.id}`}
+                className="font-semibold text-gold-600 dark:text-gold-400 hover:underline"
+              >
+                Détails →
+              </Link>
+            </div>
           </div>
         </div>
       </motion.div>

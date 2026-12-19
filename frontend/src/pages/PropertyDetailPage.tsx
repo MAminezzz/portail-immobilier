@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   Heart,
   MapPin,
   Maximize2,
@@ -23,7 +24,7 @@ import {
 import { apiFetch, assetUrl, formatMad } from "../api";
 import { PropertyCard } from "../components/PropertyCard";
 import { useAuth } from "../context/AuthContext";
-import { PropertyItem, SearchResponse } from "../types";
+import { NeighborhoodSpec, PropertyItem, SearchResponse } from "../types";
 
 export const PropertyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -32,6 +33,7 @@ export const PropertyDetailPage: React.FC = () => {
   const mapRef = useRef<L.Map | null>(null);
 
   const [prop, setProp] = useState<PropertyItem | null>(null);
+  const [neighborhoodSpec, setNeighborhoodSpec] = useState<NeighborhoodSpec | null>(null);
   const [similar, setSimilar] = useState<PropertyItem[]>([]);
   const [activePhoto, setActivePhoto] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,12 @@ export const PropertyDetailPage: React.FC = () => {
     apiFetch<PropertyItem>(`/api/properties/${id}`)
       .then((item) => {
         setProp(item);
+        apiFetch<{ items: NeighborhoodSpec[] }>(`/api/reference/neighborhoods?city=${encodeURIComponent(item.city)}`)
+          .then((nbRes) => {
+            const match = nbRes.items.find((n) => n.name === item.neighborhood);
+            setNeighborhoodSpec(match || null);
+          })
+          .catch(() => setNeighborhoodSpec(null));
         return apiFetch<SearchResponse>("/api/properties/search", {
           method: "POST",
           body: JSON.stringify({
@@ -124,6 +132,14 @@ export const PropertyDetailPage: React.FC = () => {
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap",
     }).addTo(map);
+    if (neighborhoodSpec && neighborhoodSpec.polygon.length >= 3) {
+      L.polygon(
+        neighborhoodSpec.polygon.map((pt) => [pt.lat, pt.lon] as [number, number]),
+        { color: "#0284C7", weight: 2, fillColor: "#38BDF8", fillOpacity: 0.12, dashArray: "5 4" }
+      )
+        .addTo(map)
+        .bindTooltip(`Quartier ${neighborhoodSpec.name} (${neighborhoodSpec.city})`);
+    }
     L.circleMarker([lat, lon], {
       radius: 10,
       color: "#0D1B36",
@@ -132,7 +148,9 @@ export const PropertyDetailPage: React.FC = () => {
       fillOpacity: 1,
     })
       .addTo(map)
-      .bindPopup(`<b>${prop.title}</b><br/>${prop.address}`)
+      .bindPopup(
+        `<b>${prop.title}</b><br/>${prop.neighborhood}, ${prop.city}<br/>${prop.address}<br/><span style="font-family:monospace;font-size:11px">GPS : ${lat.toFixed(5)}, ${lon.toFixed(5)}</span>`
+      )
       .openPopup();
     mapRef.current = map;
     const t = setTimeout(() => map.invalidateSize(), 150);
@@ -142,7 +160,7 @@ export const PropertyDetailPage: React.FC = () => {
       map.remove();
       mapRef.current = null;
     };
-  }, [prop, loading]);
+  }, [prop, neighborhoodSpec, loading]);
 
   const toggleFavorite = async () => {
     if (!user || !id) return;
@@ -408,10 +426,33 @@ export const PropertyDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Mini-map */}
-          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm">
-            <h2 className="font-bold text-navy-900 dark:text-white mb-3">Localisation sur carte</h2>
+          {/* Mini-map & exact localization */}
+          <div className="p-5 rounded-2xl bg-ivory-50 dark:bg-navy-800 border border-ivory-300/90 dark:border-gold-500/20 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-gold-500" /> Localisation exacte &amp; Quartier
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {prop.address} · <strong>{prop.neighborhood}</strong>, {prop.city}
+                </p>
+              </div>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${prop.latitude ?? prop.location.lat},${prop.longitude ?? prop.location.lon}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 text-xs font-semibold transition"
+              >
+                Ouvrir dans Google Maps <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
             <div ref={mapElRef} className="w-full h-72 rounded-xl overflow-hidden" />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+              <span>Secteur délimité PostGIS : <strong>{prop.neighborhood}</strong> ({prop.city})</span>
+              <span className="font-mono">
+                GPS : {(prop.latitude ?? prop.location.lat).toFixed(5)}, {(prop.longitude ?? prop.location.lon).toFixed(5)}
+              </span>
+            </div>
           </div>
         </div>
 

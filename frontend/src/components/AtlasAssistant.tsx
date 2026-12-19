@@ -29,6 +29,7 @@ interface ChatPropertyPreview {
   title: string;
   city: string;
   neighborhood: string;
+  address?: string;
   price_mad: number;
   surface_m2: number;
   transaction_type: string;
@@ -62,37 +63,128 @@ interface ChatApiResponse {
 }
 
 const STARTER_PROMPTS = [
-  "Villa avec piscine à Anfa",
-  "Prix moyen au m² à Rabat",
-  "Où en sont mes visites ?",
-  "Mes alertes privées",
+  "Résume mes données",
+  "Mes visites & alertes",
+  "Compare Casablanca et Rabat",
+  "Villa piscine Marrakech",
+  "Simule un crédit 2M MAD",
 ];
 
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+  return parts.map((part, j) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={j} className="font-bold text-navy-950 dark:text-gold-300">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*")) {
+      return (
+        <em key={j} className="italic opacity-90">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={j} className="px-1 py-0.5 rounded bg-navy-900/10 dark:bg-white/10 font-mono text-[10px]">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={j}>{part}</React.Fragment>;
+  });
+}
+
 function formatRichText(text: string): React.ReactNode {
-  return text.split("\n").map((line, i) => {
-    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
-    return (
-      <p key={i} className={i > 0 ? "mt-1.5" : ""}>
-        {parts.map((part, j) => {
-          if (part.startsWith("**") && part.endsWith("**")) {
-            return (
-              <strong key={j} className="font-bold text-navy-950 dark:text-gold-300">
-                {part.slice(2, -2)}
-              </strong>
-            );
-          }
-          if (part.startsWith("*") && part.endsWith("*")) {
-            return (
-              <em key={j} className="italic opacity-90">
-                {part.slice(1, -1)}
-              </em>
-            );
-          }
-          return <React.Fragment key={j}>{part}</React.Fragment>;
-        })}
+  const lines = text.split("\n");
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Markdown table block
+    if (line.trim().startsWith("|") && i + 1 < lines.length && lines[i + 1].includes("---")) {
+      const tableLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        tableLines.push(lines[i].trim());
+        i++;
+      }
+      const parseRow = (row: string) =>
+        row
+          .split("|")
+          .slice(1, -1)
+          .map((c) => c.trim());
+      const headers = parseRow(tableLines[0]);
+      const rows = tableLines.slice(2).map(parseRow);
+      blocks.push(
+        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-ivory-300 dark:border-slate-600">
+          <table className="w-full text-left text-[10.5px] border-collapse">
+            <thead className="bg-navy-900 text-gold-300">
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi} className="px-2 py-1.5 font-semibold whitespace-nowrap">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ivory-200 dark:divide-slate-700 bg-white/80 dark:bg-navy-900/60">
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  {r.map((cell, ci) => (
+                    <td key={ci} className="px-2 py-1.5">
+                      {renderInlineMarkdown(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    if (line.startsWith("### ")) {
+      blocks.push(
+        <h4 key={`h-${i}`} className="font-display font-bold text-[13px] text-navy-900 dark:text-gold-300 mt-1.5 mb-1">
+          {renderInlineMarkdown(line.slice(4))}
+        </h4>
+      );
+      i++;
+      continue;
+    }
+
+    if (line.trim().startsWith("- ")) {
+      blocks.push(
+        <div key={`li-${i}`} className="flex items-start gap-1.5 mt-1 pl-0.5">
+          <span className="text-gold-500 font-bold leading-relaxed">•</span>
+          <span className="flex-1">{renderInlineMarkdown(line.trim().slice(2))}</span>
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    if (line.trim() === "") {
+      blocks.push(<div key={`sp-${i}`} className="h-1.5" />);
+      i++;
+      continue;
+    }
+
+    blocks.push(
+      <p key={`p-${i}`} className="mt-1 first:mt-0">
+        {renderInlineMarkdown(line)}
       </p>
     );
-  });
+    i++;
+  }
+
+  return blocks;
 }
 
 function createDraftSession(userName: string, email: string): ChatSession {
@@ -538,6 +630,7 @@ export const AtlasAssistant: React.FC = () => {
                                   </div>
                                   <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate">
                                     <MapPin className="w-3 h-3 text-gold-500 shrink-0" />
+                                    {p.address ? `${p.address} · ` : ""}
                                     {p.neighborhood}, {p.city} · {p.surface_m2} m²
                                   </div>
                                   <div className="text-[11px] font-bold text-gold-600 dark:text-gold-400">

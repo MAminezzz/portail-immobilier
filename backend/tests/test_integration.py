@@ -508,7 +508,7 @@ def test_assistant_private_access_and_conversation_isolation():
     client_token = _login("client@atlasimmo.ma", "AtlasClient2026!")
     agent_token = _login("agent.casa@atlasimmo.ma", "AtlasAgent2026!")
 
-    # 2. Client creates a private conversation and sends messages
+    # 2. Client creates a private conversation and tests intelligent ChatGPT-like multi-turn responses
     chat_resp = httpx.post(
         f"{API_URL}/api/assistant/chat",
         headers={"Authorization": f"Bearer {client_token}"},
@@ -519,6 +519,44 @@ def test_assistant_private_access_and_conversation_isolation():
     chat_data = chat_resp.json()
     conv_id = chat_data["conversation_id"]
     assert len(chat_data.get("properties", [])) >= 1
+
+    # 2b. Follow-up question referring to the 1st property in context + personal account summary + comparison + credit sim
+    followup = httpx.post(
+        f"{API_URL}/api/assistant/chat",
+        headers={"Authorization": f"Bearer {client_token}"},
+        json={"message": "détails du 1er", "conversation_id": conv_id},
+        timeout=30,
+    )
+    assert followup.status_code == 200
+    assert followup.json().get("intent") == "property_detail_followup"
+    assert "Coordonnées GPS" in followup.json()["reply"]
+
+    summary = httpx.post(
+        f"{API_URL}/api/assistant/chat",
+        headers={"Authorization": f"Bearer {client_token}"},
+        json={"message": "résume toutes mes données", "conversation_id": conv_id},
+        timeout=30,
+    )
+    assert summary.status_code == 200
+    assert "client@atlasimmo.ma" in summary.json()["reply"]
+
+    cmp_resp = httpx.post(
+        f"{API_URL}/api/assistant/chat",
+        headers={"Authorization": f"Bearer {client_token}"},
+        json={"message": "compare Casablanca et Rabat", "conversation_id": conv_id},
+        timeout=30,
+    )
+    assert cmp_resp.status_code == 200
+    assert "Casablanca" in cmp_resp.json()["reply"] and "Rabat" in cmp_resp.json()["reply"]
+
+    sim_resp = httpx.post(
+        f"{API_URL}/api/assistant/chat",
+        headers={"Authorization": f"Bearer {client_token}"},
+        json={"message": "simule un crédit de 2M sur 20 ans", "conversation_id": conv_id},
+        timeout=30,
+    )
+    assert sim_resp.status_code == 200
+    assert "Mensualité" in sim_resp.json()["reply"]
 
     # 3. Client sees their private conversation in GET /conversations
     list_c = httpx.get(

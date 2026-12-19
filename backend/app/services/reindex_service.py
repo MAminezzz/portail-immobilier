@@ -57,9 +57,11 @@ def bulk_reindex_all_properties(db: Session, es: Elasticsearch, batch_size: int 
     )
 
     indexed = 0
+    pg_ids: set[str] = set()
     batch: list[dict[str, Any]] = []
     result = db.execute(sql).mappings()
     for row in result:
+        pg_ids.add(row["id"])
         doc = {
             "id": row["id"],
             "reference_code": row["reference_code"],
@@ -108,6 +110,23 @@ def bulk_reindex_all_properties(db: Session, es: Elasticsearch, batch_size: int 
     if batch:
         ok, _ = helpers.bulk(es.options(request_timeout=60), batch)
         indexed += ok
+
+    # Delete any orphan ES documents no longer present in PostgreSQL
+    del_batch: list[dict[str, Any]] = []
+    for hit in helpers.scan(
+        es,
+        index=settings.es_index_properties,
+        query={"query": {"match_all": {}}, "_source": False},
+        size=2000,
+    ):
+        eid = str(hit["_id"])
+        if eid not in pg_ids:
+            del_batch.append({"_op_type": "delete", "_index": settings.es_index_properties, "_id": eid})
+            if len(del_batch) >= batch_size:
+                helpers.bulk(es.options(request_timeout=60), del_batch, raise_on_error=False)
+                del_batch.clear()
+    if del_batch:
+        helpers.bulk(es.options(request_timeout=60), del_batch, raise_on_error=False)
 
     es.indices.refresh(index=settings.es_index_properties)
     percolators_synced = sync_all_saved_searches_to_percolator(db, es)

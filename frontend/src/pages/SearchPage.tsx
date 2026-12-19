@@ -16,7 +16,7 @@ import { apiFetch } from "../api";
 import { PropertyCard } from "../components/PropertyCard";
 import { SearchMap } from "../components/SearchMap";
 import { useAuth } from "../context/AuthContext";
-import { GeoPoint, NeighborhoodSpec, SearchFilters, SearchResponse } from "../types";
+import { GeoPoint, NeighborhoodSpec, PropertyItem, SearchFilters, SearchResponse } from "../types";
 
 const PRICE_RANGE_LABELS: Record<string, string> = {
   "*-500000": "Moins de 500 000 MAD",
@@ -58,8 +58,14 @@ export const SearchPage: React.FC = () => {
       transaction_type: searchParams.get("transaction_type") || "",
       property_type: searchParams.get("property_type") || "",
       has_pool: searchParams.get("has_pool") === "true" ? true : undefined,
+      has_garden: searchParams.get("has_garden") === "true" ? true : undefined,
+      has_parking: searchParams.get("has_parking") === "true" ? true : undefined,
+      has_elevator: searchParams.get("has_elevator") === "true" ? true : undefined,
+      min_price: searchParams.get("min_price") ? Number(searchParams.get("min_price")) : undefined,
       max_price: searchParams.get("max_price") ? Number(searchParams.get("max_price")) : undefined,
-      sort_by: "relevance",
+      min_surface: searchParams.get("min_surface") ? Number(searchParams.get("min_surface")) : undefined,
+      min_rooms: searchParams.get("min_rooms") ? Number(searchParams.get("min_rooms")) : undefined,
+      sort_by: searchParams.get("sort_by") || "relevance",
       page: 1,
       page_size: 18,
     }),
@@ -85,6 +91,7 @@ export const SearchPage: React.FC = () => {
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
   const [geoFeedback, setGeoFeedback] = useState<string | null>(null);
   const [locatingAround, setLocatingAround] = useState(false);
+  const [focusedProperty, setFocusedProperty] = useState<PropertyItem | null>(null);
 
   useEffect(() => {
     apiFetch<{ items: NeighborhoodSpec[] }>("/api/reference/neighborhoods")
@@ -126,10 +133,19 @@ export const SearchPage: React.FC = () => {
   }, [filters, executeSearch]);
 
   const updateFilter = (patch: Partial<SearchFilters>) => {
+    setFocusedProperty(null);
     setFilters((prev) => ({ ...prev, ...patch, page: 1 }));
   };
 
+  const handleLocateOnMap = (p: PropertyItem) => {
+    setFocusedProperty(p);
+    if (viewMode === "list") {
+      setViewMode("split");
+    }
+  };
+
   const resetFilters = () => {
+    setFocusedProperty(null);
     setGeoFeedback(null);
     setSearchParams({});
     setFilters({ sort_by: "relevance", page: 1, page_size: 18 });
@@ -723,6 +739,8 @@ export const SearchPage: React.FC = () => {
                     property={p}
                     isFavorite={favoriteIds.has(p.id)}
                     onToggleFavorite={toggleFavorite}
+                    onLocateOnMap={handleLocateOnMap}
+                    isLocated={focusedProperty?.id === p.id}
                   />
                 ))}
               </div>
@@ -772,6 +790,7 @@ export const SearchPage: React.FC = () => {
               selectedCity={filters.city}
               selectedNeighborhood={filters.neighborhood}
               activePolygon={filters.polygon}
+              focusedProperty={focusedProperty}
               radiusCenter={
                 filters.center_lat !== undefined && filters.center_lon !== undefined
                   ? { lat: filters.center_lat, lon: filters.center_lon }
@@ -782,6 +801,7 @@ export const SearchPage: React.FC = () => {
               onSelectCluster={(cCity, cNb) =>
                 updateFilter({ city: cCity || filters.city, neighborhood: cNb })
               }
+              onSelectCity={(cCity) => updateFilter({ city: cCity, neighborhood: "" })}
               onApplyPolygon={(pts: GeoPoint[]) =>
                 updateFilter({ polygon: pts, center_lat: undefined, center_lon: undefined, radius_km: undefined })
               }

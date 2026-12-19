@@ -230,9 +230,9 @@ def search_properties(
                 }
             )
 
-    # When filtered/zoomed set <= 1200, also fetch ALL matching map pins (not limited to page_size=18)
+    # Fetch exact map pins: ALL points when 0 < total <= 1200, or up to 300 sample pins when > 1200
     map_points = []
-    if 0 < total <= 1200:
+    if total > 0:
         if total <= len(items):
             map_points = [
                 {
@@ -240,6 +240,8 @@ def search_properties(
                     "title": it["title"],
                     "city": it["city"],
                     "neighborhood": it["neighborhood"],
+                    "address": it.get("address", ""),
+                    "images": it.get("images", []),
                     "transaction_type": it["transaction_type"],
                     "property_type": it["property_type"],
                     "price_mad": it["price_mad"],
@@ -250,10 +252,11 @@ def search_properties(
                 for it in items
             ]
         else:
+            pin_limit = 1200 if total <= 1200 else 300
             map_resp = es.search(
                 index=settings.es_index_properties,
                 body={
-                    "size": 1200,
+                    "size": pin_limit,
                     "query": query,
                     "sort": sort_clause,
                     "_source": [
@@ -261,6 +264,8 @@ def search_properties(
                         "title",
                         "city",
                         "neighborhood",
+                        "address",
+                        "images",
                         "transaction_type",
                         "property_type",
                         "price_mad",

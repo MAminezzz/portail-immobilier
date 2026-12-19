@@ -1702,28 +1702,137 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
     if (path === "/api/assistant/chat" && method === "POST") {
       const raw = String(body.message || "").trim();
       const n = normStr(raw);
-      const buildReply = () => {
-        if (/^(bonjour|salut|bonsoir|hello|hi|coucou|salam|ca va)[!.\s?]*$/i.test(n)) {
+      const sessions = readUserSessions();
+      let target = body.conversation_id ? sessions.find((s) => s.id === body.conversation_id) : undefined;
+      if (body.conversation_id && !target) {
+        throw new Error("Conversation introuvable ou accès refusé.");
+      }
+
+      // Recover previous properties/criteria for follow-up questions
+      let prevProps: Array<{
+        id: string;
+        title: string;
+        city: string;
+        neighborhood: string;
+        address?: string;
+        price_mad: number;
+        surface_m2: number;
+        transaction_type: string;
+        image: string;
+      }> = [];
+      let prevCriteria: SearchFilters = {};
+      if (target) {
+        for (let idx = target.messages.length - 1; idx >= 0; idx--) {
+          const msg = target.messages[idx] as DemoBotMsg & { meta?: { criteria?: SearchFilters } };
+          if (msg.role === "assistant") {
+            if (!prevProps.length && Array.isArray(msg.properties) && msg.properties.length > 0) {
+              prevProps = msg.properties as typeof prevProps;
+            }
+            if (!Object.keys(prevCriteria).length && msg.meta?.criteria) {
+              prevCriteria = msg.meta.criteria;
+            }
+          }
+        }
+      }
+
+      const fmtMadVal = (v: number, tx?: string) =>
+        `${Math.round(v).toLocaleString("fr-MA")} ${tx === "location" ? "MAD/mois" : "MAD"}`;
+
+      const buildReply = (): {
+        reply: string;
+        actions: { label: string; to: string }[];
+        properties: unknown[];
+        intent: string;
+        meta?: { criteria?: SearchFilters };
+      } => {
+        // 1. Follow-up on previously shown properties ("premier", "2eme")
+        let ordIdx: number | null = null;
+        if (/\b(premier|premiere|1er|1ere|numero 1|n°1)\b/.test(n)) ordIdx = 0;
+        else if (/\b(deuxieme|2eme|2e|second|seconde|numero 2|n°2)\b/.test(n)) ordIdx = 1;
+        else if (/\b(troisieme|3eme|3e|numero 3|n°3)\b/.test(n)) ordIdx = 2;
+
+        if (ordIdx !== null && prevProps[ordIdx]) {
+          const chosen = prevProps[ordIdx];
           return {
-            reply: `Bonjour **${user.full_name}** ! Je suis **AtlasBot**, votre conseiller virtuel privé connecté à AtlasImmo.\n\nJe peux rechercher parmi les 30 000 biens, comparer les prix au m², suivre vos visites ou vos alertes, et répondre à toutes vos questions.`,
+            reply: `### ${chosen.title}\n- **Localisation :** ${chosen.address ? `${chosen.address} — ` : ""}**${chosen.neighborhood}, ${chosen.city}**\n- **Prix :** **${fmtMadVal(chosen.price_mad, chosen.transaction_type)}**\n- **Surface :** ${chosen.surface_m2} m²`,
             actions: [
-              { label: "Explorer les biens", to: "/recherche" },
-              { label: "Prix au m²", to: "/dashboard" },
-              { label: "Mes visites", to: "/visites" },
+              { label: "Ouvrir la fiche & réserver une visite", to: `/biens/${chosen.id}` },
+              { label: `Voir ${chosen.neighborhood} sur la carte`, to: `/recherche?city=${encodeURIComponent(chosen.city)}&neighborhood=${encodeURIComponent(chosen.neighborhood)}` },
             ],
-            properties: [],
-            intent: "greeting",
+            properties: [chosen],
+            intent: "property_detail_followup",
+            meta: { criteria: prevCriteria },
           };
         }
 
-        if (/\b(visite|visites|rendez-vous|rdv|creneau)\b/.test(n)) {
-          const confirmed = state.visits.filter((v) => v.status === "confirmee").length;
-          const pending = state.visits.filter((v) => v.status === "planifiee").length;
+        // 2. Full personal data briefing
+        if (/\b(mes donnees|mon compte|mon profil|mes informations|mes infos|qui suis|resume|tableau de bord|tout sur moi|mon espace)\b/.test(n)) {
+          const myVisits = state.visits;
+          const confirmed = myVisits.filter((v) => v.status === "confirmee").length;
+          const pending = myVisits.filter((v) => v.status === "planifiee").length;
+          const unreadAlerts = state.alerts.filter((a) => !a.is_read).length + (state.notifications || []).filter((nt) => !nt.is_read).length;
           return {
-            reply: `Dans votre agenda personnel (**${user.email}**), vous avez **${state.visits.length} visite(s)** : **${confirmed} confirmée(s)** et **${pending} en attente**.`,
+            reply:
+              `### Synthèse de votre espace personnel (${user.full_name})\n` +
+              `- **Identité :** \`${user.email}\` · Rôle : **${user.role.toUpperCase()}**\n` +
+              `- **Visites :** **${myVisits.length}** (${confirmed} confirmée(s), ${pending} en attente)\n` +
+              `- **Favoris :** **${state.favorites.length}** bien(s)\n` +
+              `- **Recherches sauvegardées :** **${state.savedSearches.length}** alerte(s) active(s)\n` +
+              `- **Alertes & Notifications :** **${unreadAlerts}** non lue(s)`,
+            actions: [
+              { label: "Mes visites", to: "/visites" },
+              { label: "Mes alertes & favoris", to: "/favoris-alertes" },
+              { label: "Explorer les biens", to: "/recherche" },
+            ],
+            properties: [],
+            intent: "account_summary",
+          };
+        }
+
+        if (/\b(visite|visites|rendez-vous|rdv|creneau|agenda)\b/.test(n)) {
+          if (!state.visits.length) {
+            return {
+              reply: `Vous n'avez aucune visite enregistrée pour le moment sur **${user.email}**.`,
+              actions: [{ label: "Trouver un bien à visiter", to: "/recherche" }],
+              properties: [],
+              intent: "visits_empty",
+            };
+          }
+          const lines = state.visits.slice(0, 5).map(
+            (v) => `- **${v.status}** — *${v.property_title}* (${v.property_neighborhood || ""}, ${v.property_city || ""}) · ${new Date(v.scheduled_start).toLocaleString("fr-FR")}`
+          );
+          return {
+            reply: `### Vos visites (${state.visits.length})\n` + lines.join("\n"),
             actions: [{ label: "Ouvrir mon agenda", to: "/visites" }],
             properties: [],
             intent: "visits_user",
+          };
+        }
+
+        if (/\b(favori|favoris|coup de coeur)\b/.test(n)) {
+          const { list } = ensure30kRecords();
+          const favProps = state.favorites
+            .map((fid) => list.find((r) => r.id === fid))
+            .filter(Boolean)
+            .slice(0, 3)
+            .map((r) => hydrateCompact(r!));
+          return {
+            reply: favProps.length
+              ? `### Vos biens favoris (${state.favorites.length})\n` + favProps.map((f) => `- **${f.title}** — ${f.neighborhood}, ${f.city} (**${fmtMadVal(f.price_mad, f.transaction_type)}**)`).join("\n")
+              : "Vous n'avez encore aucun favori enregistré.",
+            actions: [{ label: "Ouvrir mes favoris", to: "/favoris-alertes" }],
+            properties: favProps.map((h) => ({
+              id: h.id,
+              title: h.title,
+              city: h.city,
+              neighborhood: h.neighborhood,
+              address: h.address,
+              price_mad: h.price_mad,
+              surface_m2: h.surface_m2,
+              transaction_type: h.transaction_type,
+              image: h.images[0],
+            })),
+            intent: "favorites_detail",
           };
         }
 
@@ -1731,8 +1840,12 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
           const unreadCount =
             state.alerts.filter((a) => !a.is_read).length +
             (state.notifications || []).filter((notif) => !notif.is_read).length;
+          const ssLines = state.savedSearches.slice(0, 4).map((s) => `- **${s.name}** · E-mail : **${s.email_alerts ? "Activé" : "Désactivé"}**`);
           return {
-            reply: `Votre espace privé (**${user.email}**) compte **${state.savedSearches.length} recherche(s) sauvegardée(s)**, **${unreadCount} notification(s)/alerte(s) non lue(s)** et **${state.favorites.length} favori(s)**.`,
+            reply:
+              `### Vos alertes & recherches (${user.email})\n` +
+              `- **${state.savedSearches.length} recherche(s) sauvegardée(s)** · **${unreadCount} alerte(s)/notification(s) non lue(s)**\n` +
+              ssLines.join("\n"),
             actions: [
               { label: "Voir mes alertes", to: "/favoris-alertes" },
               { label: "Créer une alerte", to: "/recherche" },
@@ -1742,14 +1855,36 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
           };
         }
 
+        if (/\b(credit|emprunt|mensualite|simule|simulation|notaire|frais|taux|financement)\b/.test(n)) {
+          const mMill = n.match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|millions?)/);
+          const principal = mMill ? Number(mMill[1].replace(",", ".")) * 1_000_000 : prevProps[0]?.price_mad || 2_000_000;
+          const yearsM = n.match(/(\d{1,2})\s*ans?/);
+          const years = yearsM ? Number(yearsM[1]) : 20;
+          const r = 0.045 / 12;
+          const months = years * 12;
+          const monthly = (principal * r * (1 + r) ** months) / ((1 + r) ** months - 1);
+          const fees = principal * 0.065;
+          return {
+            reply:
+              `### Simulation financière au Maroc (${fmtMadVal(principal)})\n` +
+              `| Poste | Estimation |\n|---|---|\n` +
+              `| Montant (${years} ans à 4,50 %) | **${fmtMadVal(principal)}** |\n` +
+              `| Mensualité estimée | **${fmtMadVal(monthly)} / mois** |\n` +
+              `| Frais notaire & enregistrement (~6,5 %) | **${fmtMadVal(fees)}** |`,
+            actions: [{ label: "Chercher dans ce budget", to: `/recherche?transaction_type=vente&max_price=${Math.round(principal)}` }],
+            properties: [],
+            intent: "financial_simulation",
+          };
+        }
+
         const cityList = ["Casablanca", "Rabat", "Marrakech", "Tanger", "Agadir", "Fès", "Meknès", "Tétouan"];
-        let matchedCity: string | undefined;
+        const matchedCities: string[] = [];
         for (const c of cityList) {
           if (n.includes(normStr(c)) || (c === "Casablanca" && /\bcasa\b/.test(n))) {
-            matchedCity = c;
-            break;
+            if (!matchedCities.includes(c)) matchedCities.push(c);
           }
         }
+        let matchedCity = matchedCities[0];
         let matchedNb: string | undefined;
         for (const nb of NEIGHBORHOOD_SPECS) {
           if (n.includes(normStr(nb.name))) {
@@ -1759,10 +1894,23 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
           }
         }
 
-        if (/(prix.*m2|m2|moyen|statistique|marche|tendance)/.test(n)) {
+        if (/\b(compare|comparer|comparaison|difference|entre|vs)\b/.test(n) || /(prix.*m2|m2|moyen|statistique|marche|tendance)/.test(n)) {
+          if (matchedCities.length >= 2 || /\b(compare|comparer|comparaison)\b/.test(n)) {
+            const targets = matchedCities.length >= 2 ? matchedCities : ["Casablanca", "Rabat", "Marrakech", "Tanger"];
+            const rows = targets.map((c) => {
+              const an = buildAnalytics30k(c);
+              return `| **${c}** | ${an.vente.avg_price_m2.toLocaleString("fr-MA")} | ${an.location.avg_price_m2.toLocaleString("fr-MA")} | ${(an.vente.total + an.location.total).toLocaleString("fr-MA")} |`;
+            });
+            return {
+              reply: `### Comparatif du marché au m²\n| Ville | Vente (MAD/m²) | Location (MAD/m²/mois) | Annonces |\n|---|---|---|---|\n${rows.join("\n")}`,
+              actions: [{ label: "Dashboard Prix au m²", to: "/dashboard" }],
+              properties: [],
+              intent: "city_comparison",
+            };
+          }
           const an = buildAnalytics30k(matchedCity || null);
           return {
-            reply: `Voici les prix moyens au m² ${matchedCity ? `à **${matchedCity}**` : "au **Maroc (8 villes)**"} :\n- **Vente :** ${an.vente.avg_price_m2.toLocaleString("fr-MA")} MAD/m² (${an.vente.total.toLocaleString("fr-MA")} biens)\n- **Location :** ${an.location.avg_price_m2.toLocaleString("fr-MA")} MAD/m²/mois (${an.location.total.toLocaleString("fr-MA")} biens)`,
+            reply: `### Analyse du marché ${matchedCity ? `à **${matchedCity}**` : "au **Maroc (8 villes)**"}\n- **Vente :** ${an.vente.avg_price_m2.toLocaleString("fr-MA")} MAD/m² (${an.vente.total.toLocaleString("fr-MA")} biens)\n- **Location :** ${an.location.avg_price_m2.toLocaleString("fr-MA")} MAD/m²/mois (${an.location.total.toLocaleString("fr-MA")} biens)`,
             actions: [{ label: "Tableau des prix au m²", to: "/dashboard" }],
             properties: [],
             intent: "analytics",
@@ -1772,7 +1920,7 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
         if (/\b(postgres|postgis|elasticsearch|architecture|outbox|percolator|base|sql|nosql|tp)\b/.test(n)) {
           return {
             reply:
-              "AtlasImmo associe **PostgreSQL + PostGIS** (transactions ACID, agences, visites sans chevauchement GiST, Outbox, conversations privées par utilisateur) et **Elasticsearch** (recherche floue, facettes, rayon/polygone, prix au m² et Percolator).",
+              "### Architecture Hybride AtlasImmo\n- **PostgreSQL + PostGIS (ACID) :** agences, agents, propriétaires, visites sans chevauchement GiST, Outbox, conversations privées.\n- **Elasticsearch :** recherche floue française, facettes dynamiques, rayon/polygone, prix au m² et Percolator.",
             actions: [
               { label: "Voir l'Architecture", to: "/architecture" },
               { label: "Supervision", to: "/supervision" },
@@ -1797,9 +1945,13 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
         const mMill = n.match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|millions?)/);
         if (mMill) crit.max_price = Number(mMill[1].replace(",", ".")) * 1_000_000;
 
+        if (/^(et\b|plutot\b|sinon\b|avec\b|moins\b|plus\b)/.test(n) && Object.keys(prevCriteria).length) {
+          Object.assign(crit, { ...prevCriteria, ...crit });
+        }
+
         const searchIntent =
           Object.keys(crit).length > 0 ||
-          /\b(cherche|trouve|biens?|maison|logement|combien|disponible|annonce)\b/.test(n);
+          /\b(cherche|trouve|biens?|maison|logement|combien|disponible|annonce|propose|montre)\b/.test(n);
 
         if (searchIntent) {
           const { list } = ensure30kRecords();
@@ -1808,7 +1960,7 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
           for (let i = 0; i < list.length; i++) {
             if (matchesCompact(list[i], crit, [])) {
               count++;
-              if (hits.length < 3) hits.push(hydrateCompact(list[i]));
+              if (hits.length < 4) hits.push(hydrateCompact(list[i]));
             }
           }
           const qs = new URLSearchParams();
@@ -1820,24 +1972,38 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
           if (crit.has_pool) qs.set("has_pool", "true");
           const targetUrl = qs.toString() ? `/recherche?${qs.toString()}` : "/recherche";
           return {
-            reply: `J'ai trouvé **${count.toLocaleString("fr-MA")} bien(s) disponible(s)** correspondant à votre demande.`,
+            reply: `J'ai trouvé **${count.toLocaleString("fr-MA")} bien(s) disponible(s)** correspondant à votre demande.\n\nCliquez sur un bien pour voir sa localisation exacte ou demandez *« détails du 1er »*.`,
             actions: [{ label: `Voir les ${count.toLocaleString("fr-MA")} résultats`, to: targetUrl }],
             properties: hits.map((h) => ({
               id: h.id,
               title: h.title,
               city: h.city,
               neighborhood: h.neighborhood,
+              address: h.address,
               price_mad: h.price_mad,
               surface_m2: h.surface_m2,
               transaction_type: h.transaction_type,
               image: h.images[0],
             })),
             intent: "property_search",
+            meta: { criteria: crit },
+          };
+        }
+
+        if (/^(bonjour|salut|bonsoir|hello|hi|coucou|salam|ca va)[!.\s?]*$/i.test(n)) {
+          return {
+            reply: `Bonjour **${user.full_name}** ! Je suis **AtlasBot**, votre conseiller virtuel privé.\n\nVotre compte compte actuellement **${state.visits.length} visite(s)**, **${state.favorites.length} favori(s)** et **${state.savedSearches.length} alerte(s)**.\nQue souhaitez-vous faire ?`,
+            actions: [
+              { label: "Explorer les biens", to: "/recherche" },
+              { label: "Mes alertes & favoris", to: "/favoris-alertes" },
+            ],
+            properties: [],
+            intent: "greeting",
           };
         }
 
         return {
-          reply: `J'ai bien reçu votre message : *« ${raw} »*.\n\nVotre espace **AtlasBot** est privé (${user.email}). Posez-moi n'importe quelle question : recherche d'un bien *(ex. villa piscine Marrakech)*, prix au m², visites, alertes ou fonctionnement du portail !`,
+          reply: `Je suis connecté à votre espace privé (**${user.full_name}**) et au catalogue AtlasImmo.\n\nEssayez par exemple :\n- *« Résume mes données »*\n- *« Compare Casablanca et Rabat »*\n- *« Villa avec piscine à Marrakech moins de 12M »*\n- *« Simule un crédit de 2M sur 20 ans »*`,
           actions: [
             { label: "Explorer les biens", to: "/recherche" },
             { label: "Prix au m²", to: "/dashboard" },
@@ -1847,11 +2013,6 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
         };
       };
 
-      const sessions = readUserSessions();
-      let target = body.conversation_id ? sessions.find((s) => s.id === body.conversation_id) : undefined;
-      if (body.conversation_id && !target) {
-        throw new Error("Conversation introuvable ou accès refusé.");
-      }
       if (!target) {
         target = makeWelcome();
         sessions.unshift(target);
@@ -1867,8 +2028,9 @@ export async function demoFetch<T>(rawPath: string, options: RequestInit = {}): 
           text: resData.reply,
           actions: resData.actions,
           properties: resData.properties,
+          ...(resData.meta ? { meta: resData.meta } : {}),
           createdAt: nowIso,
-        }
+        } as DemoBotMsg
       );
       if (!hasUser) {
         target.title = raw.length > 44 ? `${raw.slice(0, 44)}…` : raw;
