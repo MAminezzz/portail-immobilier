@@ -12,7 +12,12 @@ from app.es_client import get_es_client
 from app.models import Agency, Agent, Neighborhood, Owner, Property, User
 from app.schemas import MapPinsRequest, PropertyCreate, PropertyUpdate, SearchRequest
 from app.services.outbox import enqueue_property_event
-from app.services.search_service import fetch_viewport_map_pins, search_properties
+from app.services.search_service import (
+    fetch_viewport_map_pins,
+    fetch_viewport_map_pins_pg_fallback,
+    search_properties,
+    search_properties_pg_fallback,
+)
 
 router = APIRouter(prefix="/api/properties", tags=["Biens immobiliers"])
 
@@ -82,7 +87,7 @@ def _serialize_property_pg(prop: Property) -> dict:
 
 
 @router.post("/search")
-def search_post(payload: SearchRequest):
+def search_post(payload: SearchRequest, db: Annotated[Session, Depends(get_db)]):
     es = get_es_client()
     criteria = payload.model_dump(exclude={"page", "page_size", "sort_by"})
     if payload.polygon:
@@ -95,37 +100,19 @@ def search_post(payload: SearchRequest):
             page_size=payload.page_size,
             sort_by=payload.sort_by,
         )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Moteur Elasticsearch indisponible : {exc}",
-        )
-
-
-@router.post("/map-pins")
-def search_map_pins(payload: MapPinsRequest):
-    es = get_es_client()
-    criteria = payload.model_dump(exclude={"page", "page_size", "sort_by", "north", "south", "east", "west", "limit"})
-    if payload.polygon:
-        criteria["polygon"] = [{"lat": p.lat, "lon": p.lon} for p in payload.polygon]
-    if all(v is not None for v in (payload.north, payload.south, payload.east, payload.west)):
-        criteria["bbox"] = {
-            "north": payload.north,
-            "south": payload.south,
-            "east": payload.east,
-            "west": payload.west,
-        }
-    try:
-        return fetch_viewport_map_pins(es, criteria=criteria, limit=payload.limit)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Moteur Elasticsearch indisponible : {exc}",
+    except Exception:
+        return search_properties_pg_fallback(
+            db,
+            criteria=criteria,
+            page=payload.page,
+            page_size=payload.page_size,
+            sort_by=payload.sort_by,
         )
 
 
 @router.get("/search")
 def search_get(
+    db: Annotated[Session, Depends(get_db)],
     q: str | None = None,
     city: str | None = None,
     neighborhood: str | None = None,
@@ -161,15 +148,12 @@ def search_get(
     }
     try:
         return search_properties(es, criteria=criteria, page=page, page_size=page_size, sort_by=sort_by)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Moteur Elasticsearch indisponible : {exc}",
-        )
+    except Exception:
+        return search_properties_pg_fallback(db, criteria=criteria, page=page, page_size=page_size, sort_by=sort_by)
 
 
 @router.post("/map-pins")
-def search_map_pins(payload: MapPinsRequest):
+def search_map_pins(payload: MapPinsRequest, db: Annotated[Session, Depends(get_db)]):
     es = get_es_client()
     criteria = payload.model_dump(exclude={"page", "page_size", "sort_by", "north", "south", "east", "west", "limit"})
     if payload.polygon:
@@ -183,11 +167,8 @@ def search_map_pins(payload: MapPinsRequest):
         }
     try:
         return fetch_viewport_map_pins(es, criteria=criteria, limit=payload.limit)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Moteur Elasticsearch indisponible : {exc}",
-        )
+    except Exception:
+        return fetch_viewport_map_pins_pg_fallback(db, criteria=criteria, limit=payload.limit)
 
 
 @router.get("/manage/mine")

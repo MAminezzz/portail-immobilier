@@ -108,7 +108,7 @@ PROPERTY_FIELD_PROPERTIES = {
 def get_es_client() -> Elasticsearch:
     return Elasticsearch(
         settings.elasticsearch_url,
-        request_timeout=10,
+        request_timeout=25,
         retry_on_timeout=False,
     )
 

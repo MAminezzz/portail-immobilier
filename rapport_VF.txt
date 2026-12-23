@@ -1,0 +1,545 @@
+================================================================================
+                RAPPORT TECHNIQUE COMPLET — PROJET ATLASIMMO
+          Module Bases de Données NoSQL — Sujet 18 : Annonces Immobilières
+================================================================================
+
+Auteurs (Binôme) : MAminezzz & MouadWork
+Dépôt GitHub     : https://github.com/MAminezzz/portail-immobilier
+Aperçu en ligne  : https://maminezzz.github.io/portail-immobilier/
+Application locale (Docker Compose) : http://localhost:5173
+API FastAPI / Swagger               : http://localhost:8000/docs
+
+================================================================================
+TABLE DES MATIERES
+================================================================================
+1. Introduction, contexte et objectifs du Sujet 18
+2. Justification de l'architecture hybride : Pourquoi deux bases ?
+3. Architecture logicielle, infrastructure Docker Compose et ports
+4. Modélisation PostgreSQL + PostGIS (MCD, MLD et contraintes critiques)
+5. Modélisation Elasticsearch & Percolator (analyseurs, mapping, agrégations)
+6. Jeu de données réaliste et reproductible (30 000 biens géolocalisés)
+7. Cohérence inter-bases, Outbox Pattern, tolérance aux pannes et DLQ
+8. Requêtes représentatives (SQL / PostGIS et DSL Elasticsearch)
+9. Benchmarks réels de performance (100 répétitions PostgreSQL vs Elasticsearch)
+10. Fonctionnalités applicatives complètes, cartographie, e-mails & AtlasBot
+11. Sécurité, authentification JWT, RBAC et tests automatisés (11/11)
+12. Limites identifiées, pistes d'amélioration et conclusion
+13. Guide des captures d'écran essentielles à intégrer au rapport
+
+================================================================================
+1. INTRODUCTION, CONTEXTE ET OBJECTIFS DU SUJET 18
+================================================================================
+
+Le projet AtlasImmo répond au cahier des charges du Sujet 18 (« Annonces
+immobilières ») du module Bases de données NoSQL. L'objectif est de concevoir
+et déployer un portail immobilier marocain complet permettant de publier des biens
+à vendre ou à louer, d'organiser des visites sans conflit de créneau, de gérer
+les transactions et d'offrir une recherche multicritère, géographique et
+pertinente sur un volume réaliste de 30 000 annonces géolocalisées.
+
+Exigences métier et techniques couvertes :
+- Associer deux bases de données complémentaires déployées avec Docker Compose
+  et exploitées par une même application web : PostgreSQL 16 + PostGIS 3.4 (SQL)
+  et Elasticsearch 8.11.0 (NoSQL).
+- Concevoir le schéma relationnel complet (agences, agents, propriétaires,
+  utilisateurs, quartiers, biens, visites, transactions, favoris, recherches
+  sauvegardées, alertes, outbox, dead-letter queue et conversations privées).
+- Générer un jeu de données réaliste et reproductible de 30 000 biens
+  géolocalisés au Maroc (prix en MAD cohérents, points strictement inscrits
+  dans les polygones officiels des quartiers).
+- Synchroniser de façon fiable les deux moteurs via des UUID partagés et le
+  pattern Outbox transactionnel avec gestion des pannes et rejeu.
+- Implémenter les recherches avancées : plein texte tolérant aux fautes en
+  français, recherche par rayon autour d'un point (ou « Autour d'ici »),
+  polygone de quartier / polygone dessiné à la main, filtres combinés, facettes
+  dynamiques et affichage exact des biens sur carte interactive.
+- Calculer le prix moyen au m² par ville et par quartier en séparant strictement
+  la vente et la location.
+- Déclencher automatiquement une alerte in-app et un e-mail (via Percolator
+  Elasticsearch) dès qu'une nouvelle annonce correspond à une recherche
+  sauvegardée, sans aucun doublon.
+
+================================================================================
+2. JUSTIFICATION DE L'ARCHITECTURE HYBRIDE : POURQUOI DEUX BASES ?
+================================================================================
+
+Une seule base de données ne permet pas de satisfaire simultanément l'intégrité
+transactionnelle forte (ACID) et les performances de recherche/agrégation à
+grande échelle :
+
+2.1. Limites de PostgreSQL + PostGIS seul
+- Recherche textuelle tolérante aux fautes : PostgreSQL avec `ILIKE` ou `LIKE`
+  ne gère pas la proximité orthographique (fuzziness), la lemmatisation
+  française, les synonymes immobiliers (« appartement/appart », « villa/maison »,
+  « piscine/bassin ») ni le classement par pertinence BM25. Sur une requête avec
+  fautes comme `'vila piscne anfa'`, PostgreSQL `ILIKE` renvoie 0 résultat
+  (en ~196 ms), alors qu'Elasticsearch renvoie 276 annonces pertinentes en
+  16,95 ms (médiane).
+- Facettes multi-critères dynamiques et tris combinés : recalculer en temps réel
+  des compteurs groupés par ville, quartier, type de bien et tranches de prix
+  tout en paginant et triant 30 000+ lignes sous charge solliciterait fortement
+  le moteur relationnel.
+- Requêtes inversées en temps réel : PostgreSQL ne dispose pas d'un équivalent
+  natif au type `percolator` d'Elasticsearch pour confronter instantanément
+  chaque nouveau bien entrant à des centaines ou milliers de recherches
+  sauvegardées (incluant texte flou + rayon + polygone + fourchettes de prix).
+
+2.2. Limites d'Elasticsearch seul
+- Absence de transactions ACID multi-tables et de clés étrangères : impossible de
+  garantir l'intégrité référentielle entre `agencies`, `agents`, `owners`,
+  `users`, `properties`, `visits` et `transactions`.
+- Cohérence éventuelle (*near real-time refresh*) : deux requêtes concurrentes
+  pourraient réserver le même créneau horaire de visite pour un bien ou un agent,
+  ou finaliser deux ventes concurrentes sur le même bien.
+- Pas d'équivalent aux contraintes d'exclusion temporelles `EXCLUDE USING gist`
+  ni aux index uniques partiels de PostgreSQL.
+
+2.3. Répartition stricte des rôles dans AtlasImmo
++----------------------------------+-------------------------------------------+
+| Base de données                  | Responsabilités exactes                   |
++----------------------------------+-------------------------------------------+
+| PostgreSQL 16 + PostGIS 3.4      | - Source de vérité ACID                   |
+| (Port hôte : 5434)               | - Tables métier & intégrité référentielle |
+|                                  | - Visites anti-chevauchement (GiST)       |
+|                                  | - Unicité de vente/location finalisée     |
+|                                  | - Polygones quartiers & ST_Contains       |
+|                                  | - Journal transactionnel outbox_events    |
+|                                  | - Historique privé AtlasBot par user_id   |
++----------------------------------+-------------------------------------------+
+| Elasticsearch 8.11.0 + Kibana    | - Index `properties` (_id = UUID PG)      |
+| (Ports : 9200 / 5601)            | - Recherche texte français + fuzziness    |
+|                                  | - Géolocalisation (rayon, polygone, bbox) |
+|                                  | - Facettes dynamiques & tri BM25          |
+|                                  | - Analytique prix/m² Vente vs Location    |
+|                                  | - Index `saved_searches_percolator`       |
++----------------------------------+-------------------------------------------+
+
+================================================================================
+3. ARCHITECTURE LOGICIELLE, INFRASTRUCTURE DOCKER COMPOSE ET PORTS
+================================================================================
+
+Le projet est orchestré via `docker-compose.yml` en 7 services conteneurisés :
+
+1. `postgres` (image `postgis/postgis:16-3.4`) :
+   - Port hôte `5434` -> port conteneur `5432` (ports `5432` et `5433` laissés
+     strictement libres selon le cahier des charges).
+   - Volume persistant `pgdata`.
+2. `elasticsearch` (image `docker.elastic.co/elasticsearch/elasticsearch:8.11.0`) :
+   - Port `9200`, mode `single-node`, heap JVM `ES_JAVA_OPTS=-Xms512m -Xmx512m`,
+     volume persistant `esdata`.
+3. `kibana` (image `docker.elastic.co/kibana/kibana:8.11.0`) :
+   - Port `5601`, interface Dev Tools pour inspecter les index `properties` et
+     `saved_searches_percolator`.
+4. `mailpit` (image `axllent/mailpit:v1.21`) :
+   - SMTP `1025`, Interface Web `8025` (utilisé en environnement dev local ou
+     remplacé par un relais SMTP réel comme `smtp.gmail.com:587` via `.env`).
+5. `api` (Python 3.12 + FastAPI + SQLAlchemy 2 + psycopg3 + elasticsearch-py) :
+   - Port `8000` (Swagger disponible sur `http://localhost:8000/docs`).
+6. `worker` (Python 3.12, service dédié de synchronisation Outbox) :
+   - Expose un endpoint santé interne `:8001/health` interrogé par
+     `/api/supervision/status`.
+7. `frontend` (React 18 + TypeScript + Vite + Tailwind CSS + Leaflet) :
+   - Servi via Nginx sur le port `5173` (`http://localhost:5173`).
+
+Un script Windows `demarrer.bat` permet de démarrer toute la pile, initialiser
+`.env` si absent, générer le jeu de données et ouvrir le portail en un double-clic.
+
+================================================================================
+4. MODELISATION POSTGRESQL + POSTGIS (MCD, MLD ET CONTRAINTES CRITIQUES)
+================================================================================
+
+Les schémas complets MCD/MLD (format Merise/Mocodo et Mermaid) sont documentés
+dans `docs/modele.md` et `docs/mcd_mocodo.txt`, et implémentés via Alembic
+(`0001_initial_schema.py` et `0002_properties_created_at_indexes.py`).
+
+Correspondance MCD (12 entités) <-> PostgreSQL (15 tables physiques) :
+- 12 tables métier issues des entités du MCD :
+  `agencies`, `agents`, `users`, `owners`, `neighborhoods`, `properties`,
+  `visits`, `transactions`, `saved_searches`, `alerts`, `outbox_events`,
+  `sync_dead_letters`.
+- + 1 table d'association N-N : `favorites` (UNIQUE `user_id, property_id`).
+- + 2 tables techniques créées automatiquement : `alembic_version` (migrations)
+  et `spatial_ref_sys` (extension PostGIS).
+- + 2 tables applicatives ajoutées pour les notifications et l'assistant privé :
+  `client_notifications` et `assistant_conversations`.
+
+Contraintes d'intégrité et index critiques :
+1. Identifiants communs UUID : chaque bien reçoit un `UUID` généré côté
+   PostgreSQL et réutilisé tel quel comme `_id` dans Elasticsearch.
+2. Colonne calculée persistée sur `properties` :
+   `price_per_m2 = ROUND(price_mad / surface_m2, 2)` (`STORED`).
+3. Géométries PostGIS (SRID 4326) :
+   - `neighborhoods.boundary` : `Geometry(POLYGON, 4326)`
+   - `properties.location` : `Geometry(POINT, 4326)`
+   - Validation lors de la création/seed : `ST_Contains(boundary, location)`.
+4. Prévention atomique des doubles réservations de visite (extension `btree_gist`) :
+   - `ex_visits_no_property_overlap` :
+     `EXCLUDE USING gist (property_id WITH =, tstzrange(scheduled_start, scheduled_end, '[)') WITH &&) WHERE (status IN ('planifiee', 'confirmee'))`
+   - `ex_visits_no_agent_overlap` :
+     `EXCLUDE USING gist (agent_id WITH =, tstzrange(scheduled_start, scheduled_end, '[)') WITH &&) WHERE (status IN ('planifiee', 'confirmee'))`
+   -> Si deux utilisateurs réservent le même créneau au même instant, PostgreSQL
+   lève une violation d'exclusion (`23P01`) convertie en `HTTP 409 Conflict`.
+5. Unicité d'une transaction finalisée :
+   - Index unique partiel `uq_transactions_finalized_property` sur
+     `(property_id) WHERE status = 'finalisee'`.
+   - Lorsqu'une transaction passe à `finalisee`, le statut du bien passe
+     atomiquement à `vendu` ou `loue` et un événement `UPSERT` est écrit dans
+     `outbox_events` pour retirer le bien des annonces disponibles dans ES.
+6. Alertes sans doublon :
+   - Contrainte `uq_alerts_search_property` (`UNIQUE(saved_search_id, property_id)`),
+     exploitée par `INSERT ... ON CONFLICT DO NOTHING`.
+7. Index de performance pour l'espace agent/admin (`0002_properties_created_at_indexes.py`) :
+   - Index sur `(created_at DESC)` et `(agent_id, created_at DESC)` ayant réduit le
+     temps de l'endpoint `/api/properties/manage/mine` de 4 249 ms à 57 ms.
+
+================================================================================
+5. MODELISATION ELASTICSEARCH & PERCOLATOR
+================================================================================
+
+Définie dans `backend/app/es_client.py` sur deux index principaux :
+
+5.1. Index `properties`
+- `_id` = `str(property.id)` (correspondance 1:1 avec PostgreSQL).
+- Analyseurs linguistiques français personnalisés :
+  - `french_immo` (indexation) : `standard` -> `french_elision` (l', d', qu'...)
+    -> `lowercase` -> `asciifolding` (é/è/ê -> e) -> `french_stop` ->
+    `french_stemmer` (`light_french`).
+  - `french_immo_search` (recherche) : ajoute `synonym_graph` (`french_synonyms` :
+    `appartement/appart`, `villa/maison`, `piscine/bassin`,
+    `parking/garage/stationnement`, `ascenseur/lift`, `neuf/moderne/recent`,
+    `standing/prestige/luxe`).
+- Double indexation texte/mot-clé sur `city` et `neighborhood` (`keyword` pour
+  filtrage exact & facettes + `.text` analysé en `french_immo` pour la recherche
+  plein texte).
+- Champ `location` de type `geo_point` (`{"lat": ..., "lon": ...}`) permettant
+  `geo_distance`, `geo_polygon`, `geo_bounding_box`, `_geo_distance` (tri) et
+  `geo_centroid` (barycentres).
+
+5.2. Index `saved_searches_percolator`
+- Stocke des requêtes persistantes dans un champ `query` de type `percolator`,
+  avec `_id = str(saved_search.id)`, `user_id`, `name` et `email_alerts`.
+- Dès qu'un bien `disponible` est indexé par le worker Outbox, celui-ci exécute
+  une requête `_search` `percolate` en passant le document du bien. Elasticsearch
+  retourne instantanément toutes les recherches sauvegardées compatibles.
+
+================================================================================
+6. JEU DE DONNEES REALISTE ET REPRODUCTIBLE (30 000 BIENS GEOLOCALISES)
+================================================================================
+
+Script : `backend/scripts/seed_data.py` (graine fixe `SEED = 20260418`).
+- Idempotent : ne régénère pas si les 30 000 biens sont déjà présents.
+- Données générées :
+  - 6 agences immobilières réelles par région ;
+  - 8 conseillers immobiliers (`agent`) + 1 administrateur + comptes clients ;
+  - 60 propriétaires (`particulier`, `promoteur`, `entreprise`) ;
+  - 31 quartiers réels répartis sur 8 villes marocaines (Casablanca, Rabat,
+    Marrakech, Tanger, Agadir, Fès, Meknès, Tétouan), chacun muni d'un polygone
+    PostGIS vérifié ;
+  - 30 000 biens géolocalisés (appartements, villas, riads, duplex, studios,
+    bureaux, terrains) dont les coordonnées GPS sont tirées strictement à
+    l'intérieur du polygone de leur quartier (0 point hors polygone vérifié via
+    `ST_Contains`) et dont les prix en MAD respectent des grilles réalistes par
+    quartier en séparant vente et location.
+
+================================================================================
+7. COHERENCE INTER-BASES, OUTBOX PATTERN, TOLERANCE AUX PANNES ET DLQ
+================================================================================
+
+La synchronisation PostgreSQL -> Elasticsearch repose sur le pattern Outbox
+(`backend/app/services/outbox.py` et `backend/app/services/sync_worker.py`) :
+
+1. Ecriture atomique : toute opération `POST / PUT / DELETE` sur `properties`
+   (et toute clôture de transaction modifiant le statut du bien) insère une ligne
+   (`UPSERT` ou `DELETE` avec payload complet) dans `outbox_events` dans la
+   même transaction SQL.
+2. Traitement asynchrone sans verrou bloquant : le worker lit par lots via
+   `SELECT ... FROM outbox_events WHERE status = 'pending' AND next_retry_at <= now()
+    ORDER BY id ASC LIMIT :batch FOR UPDATE SKIP LOCKED`.
+3. Idempotence Elasticsearch : `helpers.bulk` indexe avec `_id = aggregate_id`
+   et ignore les `404` sur `DELETE`.
+4. Percolator & e-mails découplés : l'alerte est d'abord commitée en base
+   (`ON CONFLICT DO NOTHING`) avant l'envoi SMTP, afin que la latence réseau d'un
+   serveur SMTP externe ne retarde jamais la visibilité de l'alerte dans l'API.
+5. Gestion des pannes Elasticsearch (testée via `scripts/test_es_outage.py`) :
+   - En cas d'indisponibilité d'ES : rollback SQL + incrément `retry_count` +
+     backoff exponentiel (`1 s`, `2 s`, `4 s`).
+   - Au bout de `worker_max_retries` (3 essais), l'événement passe en statut
+     `failed` et est copié dans `sync_dead_letters` (DLQ).
+   - La page `/supervision` permet de consulter les DLQ, de les rejouer
+     (`POST /api/supervision/dead-letters/{id}/replay`), de lancer un contrôle
+     de cohérence complet PG <-> ES (`GET /api/supervision/consistency`) et de
+     déclencher une réindexation totale `_bulk` (`POST /api/supervision/reindex`,
+     qui supprime également tout document ES orphelin absent de PostgreSQL).
+
+================================================================================
+8. REQUETES REPRESENTATIVES (SQL / POSTGIS ET DSL ELASTICSEARCH)
+================================================================================
+
+8.1. SQL / PostGIS — Vérification d'appartenance spatiale au quartier
+```sql
+SELECT ST_Contains(boundary, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
+FROM neighborhoods
+WHERE id = :nid;
+```
+
+8.2. SQL / PostGIS — Recherche par rayon 5 km autour de Maârif
+```sql
+SELECT id,
+       ST_Distance(
+           location::geography,
+           ST_SetSRID(ST_MakePoint(-7.6345, 33.5815), 4326)::geography
+       ) AS dist_m
+FROM properties
+WHERE status = 'disponible'
+  AND ST_DWithin(
+      location::geography,
+      ST_SetSRID(ST_MakePoint(-7.6345, 33.5815), 4326)::geography,
+      5000
+  )
+ORDER BY dist_m ASC
+LIMIT 20;
+```
+
+8.3. DSL Elasticsearch — Recherche texte floue + rayon + facettes (`aggs`)
+```json
+{
+  "query": {
+    "bool": {
+      "must": [
+        { "multi_match": { "query": "vila", "fields": ["title^3", "neighborhood.text^2", "city.text^2", "description", "address"], "fuzziness": "AUTO", "prefix_length": 1 } },
+        { "multi_match": { "query": "piscne", "fields": ["title^3", "neighborhood.text^2", "city.text^2", "description", "address"], "fuzziness": "AUTO", "prefix_length": 1 } },
+        { "multi_match": { "query": "anfa", "fields": ["title^3", "neighborhood.text^2", "city.text^2", "description", "address"], "fuzziness": "AUTO", "prefix_length": 1 } }
+      ],
+      "filter": [
+        { "term": { "status": "disponible" } },
+        { "geo_distance": { "distance": "5km", "location": { "lat": 33.5815, "lon": -7.6345 } } }
+      ]
+    }
+  },
+  "aggs": {
+    "cities": { "terms": { "field": "city", "size": 20 } },
+    "neighborhoods": { "terms": { "field": "neighborhood", "size": 30 } },
+    "property_types": { "terms": { "field": "property_type", "size": 15 } }
+  }
+}
+```
+
+8.4. DSL Elasticsearch — Recherche par emprise carte exacte (`geo_bounding_box`)
+Utilisée par `POST /api/properties/map-pins` pour afficher tous les biens exacts
+visibles dans le cadre de la carte Leaflet sans bulles chiffrées :
+```json
+{
+  "size": 2500,
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "status": "disponible" } },
+        {
+          "geo_bounding_box": {
+            "location": {
+              "top_left": { "lat": 33.56, "lon": -7.68 },
+              "bottom_right": { "lat": 33.51, "lon": -7.60 }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+8.5. DSL Elasticsearch — Prix moyen au m² (Vente & Location séparés)
+```json
+{
+  "size": 0,
+  "query": { "bool": { "filter": [{ "term": { "status": "disponible" } }] } },
+  "aggs": {
+    "by_transaction_type": {
+      "terms": { "field": "transaction_type", "size": 5 },
+      "aggs": {
+        "avg_price_m2": { "avg": { "field": "price_per_m2" } },
+        "by_city": {
+          "terms": { "field": "city", "size": 25 },
+          "aggs": {
+            "by_neighborhood": {
+              "terms": { "field": "neighborhood", "size": 40 },
+              "aggs": { "avg_price_m2": { "avg": { "field": "price_per_m2" } } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+================================================================================
+9. BENCHMARKS REELS DE PERFORMANCE (100 REPETITIONS PG vs ES — 30 000 BIENS)
+================================================================================
+
+Exécutés sur la stack Docker Compose locale via `scripts/benchmark.py --iterations 100` :
+
+| Scénario                       | Moteur                     | Médiane (ms) | p95 (ms) | Résultats          |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 1a. Texte exact                | PostgreSQL (`ILIKE`)       | 222,00       | 423,22   | 20 (limité)        |
+| ('villa piscine anfa')         | Elasticsearch (`multi_match`)| 31,06      | 54,76    | 276 + facettes     |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 1b. Texte avec fautes          | PostgreSQL (`ILIKE`)       | 195,95       | 508,21   | 0 (échec!)         |
+| ('vila piscne anfa')           | Elasticsearch (`fuzziness`)| 16,95        | 31,44    | 276 + facettes     |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 2. Rayon 5 km (Maârif)         | PostGIS (`ST_DWithin`)     | 160,11       | 286,00   | 20 (limité)        |
+|                                | Elasticsearch (`geo_distance`)| 13,83      | 23,44    | 5 238 + facettes   |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 3. Polygone (Anfa-Maârif)      | PostGIS (`ST_Contains`)    | 1,31         | 2,39     | 20 (sans facettes) |
+|                                | Elasticsearch (`geo_polygon`)| 20,12      | 45,47    | 2 694 + facettes   |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 4. Filtres + Facettes          | PostgreSQL (`GROUP BY`)    | 9,46         | 15,58    | Groupes seuls      |
+| (Casa, vente, 500k-2,5M)       | Elasticsearch (`aggs`)     | 18,10        | 34,14    | 1 725 + 4 facettes |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 5. Prix moyen au m²            | PostgreSQL (`AVG GROUP BY`)| 42,95        | 104,72   | 62 groupes         |
+| (Vente & Location séparés)     | Elasticsearch (`terms+avg`)| 11,13        | 18,47    | Vente & Location   |
+|--------------------------------|----------------------------|--------------|----------|--------------------|
+| 6. Fiche bien + 4 jointures    | PostgreSQL (`PK + JOIN`)   | 0,82         | 1,80     | 1 fiche exacte     |
+
+Débit mesuré de synchronisation PostgreSQL -> Elasticsearch (`_bulk` sur 5 lots
+de 1 000 biens = 5 000 documents) :
+- Extraction SQL jointe (1 000 lignes) : 40,56 ms
+- Indexation Elasticsearch `_bulk` (1 000 docs) : médiane 1 018,37 ms, p95 1 531,95 ms
+- Débit réel : 903,0 documents / seconde.
+
+================================================================================
+10. FONCTIONNALITES APPLICATIVES COMPLETES, CARTOGRAPHIE, E-MAILS & ATLASBOT
+================================================================================
+
+10.1. Interface utilisateur commerciale & responsive
+- Palette bleu nuit (`#0B132B` / `#0F172A`), ivoire/blanc et doré (`#D4AF37`),
+  mode clair / mode sombre.
+- Pages dédiées :
+  - `/` (Accueil éditorial + biens mis en avant + accès rapide)
+  - `/connexion` (Connexion / Inscription client)
+  - `/recherche` (Liste + Carte Leaflet côte à côte + facettes dynamiques)
+  - `/biens/:id` (Galerie photo interactive, détails, polygone PostGIS du
+    quartier, GPS, lien Google Maps, créneaux de visite en temps réel et biens
+    similaires)
+  - `/favoris-alertes` (Favoris, recherches sauvegardées Percolator, alertes et
+    notifications)
+  - `/visites` (Agenda client et validation/annulation conseiller)
+  - `/gestion` (Espace Agent / Admin : biens, propriétaires, transactions,
+    agences, conseillers)
+  - `/dashboard` (Prix au m² par ville/quartier séparant Vente et Location)
+  - `/architecture` (Comparaison pédagogique PG vs ES + pipeline Outbox)
+  - `/supervision` (Santé PG/ES/Worker, lag Outbox, DLQ, réindexation, contrôle
+    de cohérence)
+
+10.2. Cartographie exacte par bien, quartier et géolocalisation
+- Rendu Canvas haute performance affichant directement les marqueurs individuels
+  exacts de chaque bien dans le cadre visible (`POST /api/properties/map-pins`),
+  sans bulles numérotées masquant les emplacements.
+- Polygones officiels PostGIS des 31 quartiers affichables/masquables (`Quartiers`)
+  et barre rapide de sélection **Villes** et **Quartiers**.
+- Mode **« Autour d'ici »** utilisant `enableHighAccuracy: true`, avertissant en
+  cas d'approximation IP sur PC fixe et offrant un recentrage en un clic par
+  ville ou clic direct sur la carte.
+- Mode **Rayon** (1 à 25 km), mode **Polygone** dessiné à la main, et bouton
+  **« Localiser »** sur chaque carte d'annonce zoomant sur le bien avec popup
+  adresse + coordonnées GPS + lien Google Maps.
+
+10.3. Notifications & E-mails transactionnels HTML/CSS
+- E-mails responsive stylisés (en-tête bleu nuit / doré) via `mailer.py` :
+  - E-mail de bienvenue lors de l'inscription d'un nouvel utilisateur ;
+  - E-mail d'accusé de demande de visite, puis de confirmation ou d'annulation ;
+  - E-mail de confirmation de création d'une recherche sauvegardée ;
+  - E-mails d'alerte Percolator lors de la publication d'un bien correspondant
+    (validés bout-en-bout vers Gmail pour `amineazaouaghe04@gmail.com` et
+    `raniakamar200@gmail.com`, et capturés par Mailpit en configuration locale).
+
+10.4. Assistant virtuel privé AtlasBot (style conversationnel connecté aux données)
+- Présent sur toutes les pages (bouton flottant en bas à droite).
+- Accès strictement privé par utilisateur connecté (`401` hors connexion, table
+  PostgreSQL `assistant_conversations` isolée par `user_id` avec protection `403`
+  entre comptes) + onglet **Historique** intégré pour retrouver, reprendre ou
+  supprimer ses anciennes discussions.
+- Répond avec accès en direct aux données de l'utilisateur et aux 30 000 biens :
+  - Synthèse complète du compte (« résume toutes mes données » : visites,
+    favoris, recherches sauvegardées, alertes, notifications, transactions) ;
+  - Recherche multicritère multi-tour avec suivi contextuel (« détails du 1er »
+    donnant adresse exacte, GPS et conseiller) ;
+  - Comparateur de marchés entre villes (tableaux Markdown), simulateur de
+    crédit immobilier et frais d'acquisition au Maroc (~6,5 %), annuaire des
+    agences et synthèse technique de l'architecture.
+
+================================================================================
+11. SECURITE, AUTHENTIFICATION JWT, RBAC ET TESTS AUTOMATISES
+================================================================================
+
+- Authentification JWT (`HS256`) + hachage `bcrypt` des mots de passe.
+- Contrôle d'accès RBAC strict sur 4 rôles : `visiteur` (public limité), `client`,
+  `agent`, `admin`.
+- Limitation de débit glissante (`RateLimitMiddleware`, HTTP `429` + `Retry-After`) :
+  40 req/min sur `/api/auth/login` et `/api/auth/register`, 300 req/min sur le
+  reste de `/api/`.
+- En-têtes défensifs (`SecurityHeadersMiddleware` + Nginx) :
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`,
+  `Permissions-Policy`, `Cache-Control: no-store`.
+- Suite de tests automatisés `pytest tests/test_unit.py tests/test_integration.py -v` :
+  **11 tests tous passés (11 passed)** :
+  - 5 tests unitaires : hachage `bcrypt`, tokenisation texte ES `fuzziness`,
+    construction DSL filtres/géo, rate limiter `429` + récupération, en-têtes
+    sécurité & handler `422`.
+  - 6 tests d'intégration bout-en-bout : santé & cohérence 30k biens, recherche
+    floue/rayon/polygone/map-pins/prix-m², visite anti-chevauchement GiST +
+    alerte Percolator, correspondance vs non-match Percolator + déduplication,
+    RBAC 401/403 + workflows Agent/Admin, accès privé & isolation de
+    l'historique AtlasBot entre utilisateurs.
+- Pipeline GitHub Actions : CI (`ci.yml`) + Déploiement automatique GitHub Pages
+  (`pages.yml`) sur `main`.
+
+================================================================================
+12. LIMITES IDENTIFIEES, PISTES D'AMELIORATION ET CONCLUSION
+================================================================================
+
+Limites actuelles :
+1. Latence d'indexation asynchrone : le polling du worker (1,5 s) introduit un
+   léger délai entre la validation SQL et la visibilité Elasticsearch ; un bus
+   CDC (Debezium + Kafka) réduirait ce délai sous 100 ms à grande échelle.
+2. Rate limiter en mémoire locale : adapté à une instance API unique ; un
+   déploiement multi-réplicas nécessiterait Redis.
+3. Topologie Elasticsearch mono-nœud en dev local : un cluster multi-nœuds avec
+   réplicas est recommandé en production pour la haute disponibilité.
+4. Avertissement `geo_polygon` dans Elasticsearch 8.11 : ES recommande à terme
+   `geo_shape` pour gérer des polygones complexes avec trous.
+
+Conclusion :
+AtlasImmo démontre concrètement la valeur d'une architecture hybride SQL + NoSQL :
+PostgreSQL + PostGIS assure la rigueur transactionnelle et spatiale (ACID, GiST,
+unicité financière, Outbox, isolation privée), tandis qu'Elasticsearch propulse
+la recherche floue française, la cartographie dynamique par emprise/polygone, les
+agrégations Vente/Location au m² et les alertes temps réel via Percolator.
+
+================================================================================
+13. GUIDE DES CAPTURES D'ECRAN ESSENTIELLES A INTEGRER AU RAPPORT
+================================================================================
+
+Les 5 vues essentielles illustrant la complémentarité PostgreSQL vs Elasticsearch :
+
+1. `screenshots/01_architecture_pg_vs_es.png` — Page `/architecture`
+   Montre le rôle exact de PostgreSQL + PostGIS vs Elasticsearch et le flux Outbox.
+2. `screenshots/02_recherche_es_carte_exacte.png` — Page `/recherche`
+   Montre Elasticsearch en direct : recherche floue (`vila piscne anfa`),
+   facettes dynamiques et localisation exacte des biens et quartiers sur la carte.
+3. `screenshots/03_supervision_coherence_pg_es.png` — Page `/supervision`
+   Montre côte à côte les compteurs PostgreSQL (`5434`), Elasticsearch (`9200`),
+   le Worker Outbox, la DLQ, le contrôle `100% COHERENT` et le badge de requête.
+4. `screenshots/04_dashboard_prix_m2_es.png` — Page `/dashboard`
+   Montre les agrégations analytiques Elasticsearch séparant Vente (MAD/m²) et
+   Location (MAD/m²/mois) par ville et par quartier.
+5. `screenshots/05_fiche_bien_pg_postgis_visite.png` — Page `/biens/:id`
+   Montre la lecture relationnelle PostgreSQL, le polygone PostGIS du quartier,
+   les coordonnées GPS et la réservation de visite sans doublon (GiST).
+
+Captures complémentaires déjà disponibles dans `docs/screenshots/` :
+- `docs/screenshots/accueil.png`
+- `docs/screenshots/recherche_carte.png`
+- `docs/screenshots/fiche_bien.png`
+- `docs/screenshots/espace_pro.png`
+================================================================================

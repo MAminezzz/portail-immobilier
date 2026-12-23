@@ -853,20 +853,31 @@ def _build_assistant_reply(
             criteria["q"] = raw
         try:
             es = get_es_client()
-            res = search_properties(es, criteria=criteria, page=1, page_size=4, sort_by=criteria.get("sort_by", "relevance"))
+            res = search_properties(es, criteria=criteria, page=1, page_size=8, sort_by=criteria.get("sort_by", "relevance"))
             total = res.get("total", 0)
             items = res.get("items", [])
             used_fallback = False
             if total == 0 and criteria.get("q"):
                 # Relax free-text keyword and retry cleanly
                 relaxed = {k: v for k, v in criteria.items() if k != "q"}
-                res = search_properties(es, criteria=relaxed, page=1, page_size=4, sort_by=relaxed.get("sort_by", "newest"))
+                res = search_properties(es, criteria=relaxed, page=1, page_size=8, sort_by=relaxed.get("sort_by", "newest"))
                 total = res.get("total", 0)
                 items = res.get("items", [])
                 criteria = relaxed
                 used_fallback = True
 
-            previews = [_format_property_preview(it) for it in items[:4]]
+            live_items = []
+            for it in items:
+                try:
+                    if db.get(Property, uuid.UUID(str(it["id"]))) is not None:
+                        live_items.append(it)
+                except ValueError:
+                    continue
+                if len(live_items) >= 4:
+                    break
+            items = live_items
+
+            previews = [_format_property_preview(it) for it in items]
             search_link = _build_search_link(criteria)
 
             avg_m2_text = ""

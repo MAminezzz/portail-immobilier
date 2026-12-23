@@ -355,7 +355,12 @@ def test_percolator_match_vs_non_match_and_deduplication():
         httpx.delete(f"{API_URL}/api/saved-searches/{ss_id}", headers={"Authorization": f"Bearer {client_token}"}, timeout=30)
         httpx.delete(f"{API_URL}/api/properties/{match_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30)
         httpx.delete(f"{API_URL}/api/properties/{nomatch_id}", headers={"Authorization": f"Bearer {agent_token}"}, timeout=30)
-        time.sleep(2.0)
+        for _ in range(15):
+            r_chk = httpx.get(f"{API_URL}/api/properties/{match_id}", timeout=10)
+            s_chk = httpx.post(f"{API_URL}/api/properties/search", json={"q": "Percolator Match Anfa"}, timeout=15).json()
+            if r_chk.status_code == 404 and not any(it["id"] in (match_id, nomatch_id) for it in s_chk.get("items", [])):
+                break
+            time.sleep(1)
 
 
 def test_rbac_roles_and_agent_admin_workflows():
